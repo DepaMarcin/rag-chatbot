@@ -1,0 +1,27 @@
+# Sekrety — nigdy nie commitować (SPEC sekcja 3)
+.env
+.env.*
+!.env.example
+
+# Środowisko wirtualne
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Baza wektorowa ChromaDB (dane lokalne)
+chroma_db/
+*.sqlite3
+
+# IDE / system
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
