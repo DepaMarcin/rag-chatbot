@@ -5,6 +5,10 @@ fastapi==0.122.0
 uvicorn[standard]==0.41.0
 pydantic-settings==2.13.0
 
+# --- Etap 2: wczytywanie i dzielenie tekstu ---
+pypdf==7.2.0
+trafilatura==2.4.0
+
 # --- Narzędzia deweloperskie ---
 pytest==9.0.1
 httpx==0.29.0

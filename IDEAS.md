@@ -24,3 +24,25 @@ do kodu w trakcie realizacji etapów.
 - **Endpoint `/health` z głębszą kontrolą** — po Etapie 3 mógłby
   sprawdzać, czy ChromaDB odpowiada i czy klucze API są ustawione.
   Dziś potwierdza tylko, że proces żyje i konfiguracja się wczytała.
+
+### Etap 2
+
+- **OCR dla skanów.** Raporty spółek bywają skanami bez warstwy
+  tekstowej — dziś takie PDF-y odrzucamy z komunikatem. Rozpoznanie
+  tekstu z obrazu (np. pytesseract) otworzyłoby je, ale dokłada
+  zależność systemową i wolne przetwarzanie.
+- **Wykrywanie tabel w PDF.** `pypdf` zwraca tabelę jako ciąg liczb bez
+  struktury, więc fragment z tabeli bywa mało czytelny. Biblioteki
+  w rodzaju `pdfplumber` potrafią odzyskać wiersze i kolumny.
+- **Dzielenie z poszanowaniem nagłówków.** Dziś cięcie zna tylko
+  akapity i zdania. Rozpoznanie nagłówków sekcji („CZYNNIKI RYZYKA")
+  i dopisanie ich do każdego fragmentu z tej sekcji dałoby fragmentom
+  kontekst, którego nie mają.
+- **Obsługa stron generowanych JavaScriptem.** `httpx` pobiera sam HTML,
+  więc serwis renderujący treść w przeglądarce zwróci pustkę. Rozwiązanie
+  to przeglądarka bezgłowa (Playwright), ale to ciężka zależność.
+- **Równoległe pobieranie wielu adresów.** Dodawanie listy źródeł po
+  kolei jest wolne; `httpx.AsyncClient` pobrałby je naraz.
+- **Zapamiętywanie pobranego HTML.** Przy eksperymentach z parametrami
+  dzielenia (Etap 8) ta sama strona jest pobierana wielokrotnie. Cache
+  na dysku oszczędziłby czas i ruch na cudzym serwerze.
