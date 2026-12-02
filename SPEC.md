@@ -184,3 +184,33 @@ Postęp trzymany jest w osobnym pliku `PROGRESS.md` w katalogu projektu, a nie w
 - Każdy etap kończy się osobnym commitem, żeby zmiany dały się czytać pojedynczo przez `git show`.
 - Przegląd kodu po każdym etapie należy do autora, nie do pętli: `git show HEAD` plus prośba o wyjaśnienie przepływu tego etapu.
 - Klucze API i plik `.env` ustawia autor ręcznie przed etapem 3; pętla ich nie tworzy.
+
+## 11. Konfiguracja
+
+Wszystkie ustawienia pochodzą ze zmiennych środowiskowych z poniższej
+tabeli. Lista jest kompletna: zmienna spoza niej nie istnieje w projekcie.
+
+| Zmienna | Domyślnie | Rola |
+| --- | --- | --- |
+| OPENAI_API_KEY | brak, wymagana | klucz do API OpenAI, ustawiany ręcznie przez autora |
+| OPENAI_EMBEDDING_MODEL | text-embedding-3-small | model liczący embeddingi |
+| OPENAI_CHAT_MODEL | gpt-6.2-sol | model piszący odpowiedzi |
+| OPENAI_VERIFY_MODEL | gpt-6-luna | model weryfikujący zdania (etap 7) i przebiegi zestawu testowego (etap 8) |
+| CHUNK_SIZE | 800 | długość fragmentu w znakach |
+| CHUNK_OVERLAP | 100 | zakładka między sąsiednimi fragmentami |
+| TOP_K | 5 | liczba fragmentów pobieranych do odpowiedzi |
+| CHROMA_PATH | chroma_db | katalog bazy wektorowej na dysku |
+
+### Zasady
+
+- config.py jest jedynym miejscem, które czyta środowisko. Reszta kodu
+  bierze wartości z obiektu Settings i nigdy nie sięga do os.environ ani
+  nie wpisuje wartości na sztywno.
+- Klasa Settings ma extra="ignore", więc literówka w nazwie zmiennej nie
+  wywoła błędu, tylko zostanie po cichu zignorowana. Dlatego każda
+  zmienna musi istnieć jako pole tej klasy.
+- Dodanie nowej zmiennej to zawsze trzy zmiany naraz: wiersz w tabeli,
+  wpis w .env.example i pole w Settings.
+- .env.example zawiera wszystkie zmienne z tabeli: wartości domyślne
+  wpisane, klucz API pusty.
+- .env nigdy nie trafia do repozytorium.
