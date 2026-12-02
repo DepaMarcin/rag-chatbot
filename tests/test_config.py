@@ -16,11 +16,10 @@ def test_wartosci_domyslne_zgodne_ze_specyfikacja() -> None:
     assert ustawienia.top_k == 5
 
 
-def test_klucze_api_domyslnie_puste() -> None:
-    """Bez .env klucze API są pustymi napisami, a aplikacja wstaje."""
+def test_klucz_api_domyslnie_pusty() -> None:
+    """Bez .env klucz API jest pustym napisem, a aplikacja wstaje."""
     ustawienia = Settings(_env_file=None)
 
-    assert ustawienia.anthropic_api_key == ""
     assert ustawienia.openai_api_key == ""
 
 

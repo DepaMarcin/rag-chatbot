@@ -26,9 +26,18 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # --- Klucze API (puste do Etapu 3; ustawia je autor ręcznie) ---
-    anthropic_api_key: str = ""
+    # --- Dostęp do OpenAI ---
+    # Jeden klucz obsługuje i model językowy, i model embeddingów
+    # (SPEC sekcja 8). Pusty do Etapu 3 — wpisuje go autor w .env.
     openai_api_key: str = ""
+
+    # --- Nazwy modeli (SPEC sekcja 3) ---
+    # Trzymane w konfiguracji, a nie w kodzie, bo Etap 8 porównuje
+    # wyniki zestawu testowego między modelami: zmiana nazwy w .env
+    # nie wymaga wtedy ruszania kodu.
+    openai_embedding_model: str = "text-embedding-3-small"
+    openai_chat_model: str = "gpt-6.2-sol"
+    openai_verify_model: str = "gpt-6-luna"
 
     # --- Parametry dzielenia tekstu na fragmenty (Etap 2) ---
     chunk_size: int = 800

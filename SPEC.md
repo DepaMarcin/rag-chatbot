@@ -18,9 +18,9 @@ Aplikacja, która odpowiada na pytania użytkownika na podstawie dostarczonych �
 - Backend: Python 3.11+, FastAPI, Uvicorn
 - Wczytywanie PDF: pypdf
 - Wczytywanie stron: httpx + trafilatura (ekstrakcja treści)
-- Embeddingi: model embeddingowy przez API (np. OpenAI text-embedding-3-small) lub lokalnie sentence-transformers
+- Embeddingi: OpenAI text-embedding-3-small, limit 8192 tokenów na żądanie
 - Baza wektorowa: ChromaDB (lokalnie, zapis na dysku)
-- LLM: Claude lub inny model przez API, klucz w pliku .env
+- LLM: gpt-6.2-sol do generowania odpowiedzi, gpt-6-luna do weryfikacji zdań z etapu 7 i przebiegów zestawu testowego z etapu 8; nazwy modeli i klucz w pliku .env
 - Frontend: strona HTML + JavaScript serwowana przez FastAPI (bez frameworka)
 - Konfiguracja: pydantic-settings, plik .env (nie commitować)
 
@@ -118,7 +118,7 @@ Logowanie użytkowników, wiele osobnych baz wiedzy, historia rozmów, wdrożeni
 
 ## 8. Do ustalenia
 
-Tematyka bazy wiedzy ustalona: raporty i sprawozdania spółek giełdowych. Aplikacja odpowiada na pytania o treść dokumentów i nigdy nie formułuje rekomendacji inwestycyjnych — to wymaganie, nie uwaga na marginesie. Do wyboru zostaje dostawca modelu językowego i modelu embeddingów.
+Tematyka bazy wiedzy ustalona: raporty i sprawozdania spółek giełdowych. Aplikacja odpowiada na pytania o treść dokumentów i nigdy nie formułuje rekomendacji inwestycyjnych — to wymaganie, nie uwaga na marginesie. Dostawcą modeli jest OpenAI — model językowy i model embeddingów działają na jednym kluczu API, a nazwy modeli siedzą w pliku .env.
 
 ## 9. Interfejs
 
