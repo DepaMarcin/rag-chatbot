@@ -16,6 +16,7 @@ import pytest
 
 from app.config import get_settings
 from app.retrieval import vector_store
+from app.retrieval.vector_store import SearchResult
 
 # --- Treść przykładowego raportu -------------------------------------------
 #
@@ -372,3 +373,65 @@ def baza_bez_api(baza_wektorowa, monkeypatch):
     monkeypatch.setattr(vector_store, "embed_texts", sztuczny_embedding)
 
     yield baza_wektorowa
+
+
+# --- Gotowe wyniki wyszukiwania -------------------------------------------
+#
+# Testy promptów i modelu językowego nie potrzebują bazy wektorowej —
+# potrzebują tylko obiektów SearchResult. Składamy je wprost, żeby test
+# nie zależał od ChromaDB ani od jakości wyszukiwania.
+
+
+def zbuduj_wynik(
+    tekst: str = "Zysk operacyjny wyniosl 147,9 mln zl.",
+    source_name: str = "sprawozdanie_2025.pdf",
+    source_type: str = "pdf",
+    location: str | None = None,
+    page_number: int | None = 1,
+    chunk_index: int = 0,
+    similarity: float = 0.8,
+    source_id: str = "zrodlo-1",
+) -> SearchResult:
+    """Składa jeden wynik wyszukiwania o zadanych cechach."""
+    return SearchResult(
+        text=tekst,
+        source_id=source_id,
+        source_type=source_type,
+        source_name=source_name,
+        location=location if location is not None else source_name,
+        page_number=page_number,
+        start_char=0,
+        end_char=len(tekst),
+        chunk_index=chunk_index,
+        distance=1.0 - similarity,
+        similarity=similarity,
+    )
+
+
+@pytest.fixture
+def wyniki_przykladowe() -> list[SearchResult]:
+    """Trzy wyniki: dwa z PDF (różne strony) i jeden ze strony www."""
+    return [
+        zbuduj_wynik(
+            tekst="Zysk operacyjny wyniosl 147,9 mln zl przy marzy 11,5 procent.",
+            page_number=1,
+            chunk_index=0,
+            similarity=0.82,
+        ),
+        zbuduj_wynik(
+            tekst="Dlug netto wyniosl 402,7 mln zl na koniec roku.",
+            page_number=2,
+            chunk_index=2,
+            similarity=0.61,
+        ),
+        zbuduj_wynik(
+            tekst="Kurs akcji wzrosl o 4,2 procent na zamknieciu sesji.",
+            source_name="Wyniki kwartalne Alfa SA",
+            source_type="url",
+            location="https://przyklad.test/alfa-sa",
+            page_number=None,
+            chunk_index=5,
+            similarity=0.44,
+            source_id="zrodlo-2",
+        ),
+    ]

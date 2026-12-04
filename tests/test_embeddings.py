@@ -10,6 +10,7 @@ import pytest
 from openai import OpenAIError
 
 from app.config import get_settings
+from app.openai_client import get_client
 from app.retrieval import embeddings
 
 
@@ -66,7 +67,7 @@ class KlientZastepczy:
 def klient(monkeypatch: pytest.MonkeyPatch) -> KlientZastepczy:
     """Podstawia zamiennik klienta OpenAI w module embeddings."""
     zastepczy = KlientZastepczy()
-    monkeypatch.setattr(embeddings, "_klient", lambda: zastepczy)
+    monkeypatch.setattr(embeddings, "get_client", lambda: zastepczy)
     return zastepczy
 
 
@@ -174,7 +175,7 @@ def test_zachowuje_kolejnosc_mimo_przemieszanej_odpowiedzi(
     embeddingi i wyszukiwanie zwracałoby bzdury — po cichu, bez błędu.
     """
     zastepczy = KlientZastepczy(odwroc_kolejnosc=True)
-    monkeypatch.setattr(embeddings, "_klient", lambda: zastepczy)
+    monkeypatch.setattr(embeddings, "get_client", lambda: zastepczy)
 
     wektory = embeddings.embed_texts(["aaa", "bb", "c"])
 
@@ -263,7 +264,7 @@ def test_blad_api_zamienia_sie_w_valueerror(
         def create(self, model: str, input: list[str]) -> None:
             raise OpenAIError("limit przekroczony")
 
-    monkeypatch.setattr(embeddings, "_klient", lambda: KlientWybuchajacy())
+    monkeypatch.setattr(embeddings, "get_client", lambda: KlientWybuchajacy())
 
     with pytest.raises(ValueError, match="API OpenAI odrzuciło żądanie"):
         embeddings.embed_texts(["tekst"])
@@ -279,11 +280,11 @@ def test_brak_klucza_api_zglasza_czytelny_blad(
     """
     monkeypatch.setenv("OPENAI_API_KEY", "")
     get_settings.cache_clear()
-    embeddings._klient.cache_clear()
+    get_client.cache_clear()
 
     try:
         with pytest.raises(ValueError, match="Brak klucza API OpenAI"):
             embeddings.embed_texts(["tekst"])
     finally:
         get_settings.cache_clear()
-        embeddings._klient.cache_clear()
+        get_client.cache_clear()

@@ -15,9 +15,10 @@ from collections.abc import Iterator
 from functools import lru_cache
 
 import tiktoken
-from openai import OpenAI, OpenAIError
+from openai import OpenAIError
 
 from app.config import get_settings
+from app.openai_client import get_client
 
 # Embedding to po prostu lista liczb — alias dla czytelności podpisów.
 Embedding = list[float]
@@ -53,29 +54,6 @@ def count_tokens(text: str) -> int:
         Liczba tokenów.
     """
     return len(_tokenizer().encode(text))
-
-
-@lru_cache
-def _klient() -> OpenAI:
-    """Zwraca klienta API OpenAI, utworzonego raz na proces.
-
-    Returns:
-        Klient OpenAI z kluczem z konfiguracji.
-
-    Raises:
-        ValueError: Gdy w konfiguracji nie ma klucza API. Komunikat mówi
-            wprost, co zrobić — brak klucza to najczęstszy błąd przy
-            pierwszym uruchomieniu.
-    """
-    ustawienia = get_settings()
-
-    if not ustawienia.openai_api_key:
-        raise ValueError(
-            "Brak klucza API OpenAI. Wpisz OPENAI_API_KEY w pliku .env "
-            "(wzór w .env.example)."
-        )
-
-    return OpenAI(api_key=ustawienia.openai_api_key)
 
 
 def _grupuj_w_zadania(texts: list[str]) -> Iterator[list[str]]:
@@ -156,7 +134,7 @@ def embed_texts(texts: list[str], model: str | None = None) -> list[Embedding]:
     nazwa_modelu = model if model is not None else (
         get_settings().openai_embedding_model
     )
-    klient = _klient()
+    klient = get_client()
 
     wektory: list[Embedding] = []
     for grupa in _grupuj_w_zadania(texts):

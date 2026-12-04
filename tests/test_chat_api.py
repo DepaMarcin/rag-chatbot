@@ -1,0 +1,293 @@
+"""Testy endpointu POST /chat.
+
+Idą przez całą aplikację: żądanie HTTP, wyszukanie fragmentów w bazie
+wektorowej, wywołanie modelu (podmienionego) i złożenie odpowiedzi
+z listą zacytowanych źródeł. Ani embeddingi, ani model nie sięgają do
+API — fixture `baza_bez_api` podmienia pierwsze, `model_odpowiadajacy`
+drugi.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.generation import llm
+from app.generation.prompts import BRAK_INFORMACJI
+from app.main import app
+
+client = TestClient(app)
+
+
+class _Wiadomosc:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+
+class _Wybor:
+    def __init__(self, content: str) -> None:
+        self.message = _Wiadomosc(content)
+
+
+class _Zuzycie:
+    prompt_tokens = 100
+    completion_tokens = 20
+
+
+class _Odpowiedz:
+    def __init__(self, content: str) -> None:
+        self.choices = [_Wybor(content)]
+        self.usage = _Zuzycie()
+
+
+class KlientCzatu:
+    """Zamiennik klienta OpenAI zwracający ustaloną treść odpowiedzi."""
+
+    def __init__(self, tresc: str) -> None:
+        self.tresc = tresc
+        self.wywolania: list[dict] = []
+
+    @property
+    def chat(self) -> "KlientCzatu":
+        return self
+
+    @property
+    def completions(self) -> "KlientCzatu":
+        return self
+
+    def create(self, **kwargs) -> _Odpowiedz:
+        self.wywolania.append(kwargs)
+        return _Odpowiedz(self.tresc)
+
+
+@pytest.fixture
+def model_odpowiadajacy(monkeypatch: pytest.MonkeyPatch):
+    """Pozwala ustawić treść, którą „odpowie" model.
+
+    Returns:
+        Funkcja przyjmująca treść odpowiedzi i zwracająca zamiennik
+        klienta, przez który da się sprawdzić, co poszło do modelu.
+    """
+
+    def ustaw(tresc: str) -> KlientCzatu:
+        klient = KlientCzatu(tresc)
+        monkeypatch.setattr(llm, "get_client", lambda: klient)
+        return klient
+
+    return ustaw
+
+
+def _wgraj_raport(pdf_raportu: bytes) -> dict:
+    """Wgrywa przykładowe sprawozdanie jako źródło."""
+    return client.post(
+        "/sources/pdf",
+        files={"file": ("sprawozdanie_2025.pdf", pdf_raportu, "application/pdf")},
+    ).json()
+
+
+# --- Pytanie o treść dodanego źródła ---------------------------------------
+
+
+def test_pytanie_o_dodane_zrodlo_daje_odpowiedz_ze_zrodlem(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Kryterium Etapu 4, część pierwsza: odpowiedź wskazuje źródło."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Dług netto wyniósł 402,7 mln zł [1].")
+
+    odpowiedz = client.post(
+        "/chat", json={"question": "Ile wyniosl dlug netto zadluzenie?"}
+    )
+
+    assert odpowiedz.status_code == 200
+    dane = odpowiedz.json()
+    assert dane["has_answer"] is True
+    assert "402,7 mln zł" in dane["answer"]
+    assert len(dane["sources"]) == 1
+    assert dane["sources"][0]["number"] == 1
+    assert dane["sources"][0]["name"] == "sprawozdanie_2025.pdf"
+    assert dane["sources"][0]["type"] == "pdf"
+
+
+def test_zrodlo_niesie_numer_strony_i_podobienstwo(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Cytowane źródło ma stronę i wynik podobieństwa.
+
+    Numer strony jest potrzebny, by czytnik z Etapu 5 otworzył właściwą
+    stronę, a podobieństwo trafi do panelu diagnostycznego z Etapu 6.
+    """
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Odpowiedź [1].")
+
+    zrodlo = client.post(
+        "/chat", json={"question": "dlug netto zadluzenie"}
+    ).json()["sources"][0]
+
+    assert zrodlo["page_number"] == 2
+    assert 0.0 < zrodlo["similarity"] <= 1.0
+    assert zrodlo["source_id"]
+
+
+def test_odpowiedz_podaje_uzyty_model(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Nazwa modelu wraca w odpowiedzi — Etap 8 porównuje przebiegi."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Odpowiedź [1].")
+
+    dane = client.post("/chat", json={"question": "przychody"}).json()
+
+    assert dane["model"]
+
+
+def test_odpowiedz_powtarza_zadane_pytanie(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Pytanie wraca w odpowiedzi, żeby interfejs mógł je pokazać."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Odpowiedź [1].")
+
+    pytanie = "Jaka byla marza operacyjna?"
+    dane = client.post("/chat", json={"question": pytanie}).json()
+
+    assert dane["question"] == pytanie
+
+
+def test_kilka_przypisow_daje_kilka_zrodel(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Odpowiedź cytująca dwa fragmenty wymienia dwa źródła."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Pierwsze twierdzenie [1]. Drugie twierdzenie [2].")
+
+    dane = client.post("/chat", json={"question": "przychody i zysk"}).json()
+
+    assert [zrodlo["number"] for zrodlo in dane["sources"]] == [1, 2]
+
+
+def test_odpowiedz_bez_przypisow_nie_wymienia_zrodel(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Lista źródeł opisuje to, co model zacytował — nie co pobrano.
+
+    Gdy model nie wstawił żadnego przypisu, lista jest pusta. Udawanie,
+    że zacytował wszystko, co pobrano z bazy, byłoby fałszywym
+    cytowaniem.
+    """
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Odpowiedź bez żadnych numerów.")
+
+    dane = client.post("/chat", json={"question": "przychody"}).json()
+
+    assert dane["sources"] == []
+
+
+def test_przypis_poza_zakresem_jest_pomijany(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Numer wskazujący nieistniejący fragment nie trafia na listę."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Twierdzenie [1] oraz zmyślone [99].")
+
+    dane = client.post("/chat", json={"question": "przychody"}).json()
+
+    assert [zrodlo["number"] for zrodlo in dane["sources"]] == [1]
+
+
+# --- Pytanie spoza źródeł --------------------------------------------------
+
+
+def test_pytanie_do_pustej_bazy_zglasza_brak_informacji(
+    baza_bez_api, model_odpowiadajacy
+) -> None:
+    """Kryterium Etapu 4, część druga: brak źródeł to jasny komunikat.
+
+    Model nie jest nawet wołany — nie ma na czym się oprzeć.
+    """
+    klient = model_odpowiadajacy("to nie powinno się pojawić")
+
+    dane = client.post(
+        "/chat", json={"question": "Ile pracowników ma spółka?"}
+    ).json()
+
+    assert dane["has_answer"] is False
+    assert dane["answer"] == BRAK_INFORMACJI
+    assert dane["sources"] == []
+    assert klient.wywolania == []
+
+
+def test_model_moze_zglosic_brak_odpowiedzi_w_zrodlach(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Gdy źródła są, ale nie zawierają odpowiedzi, has_answer jest False."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy(BRAK_INFORMACJI)
+
+    dane = client.post(
+        "/chat", json={"question": "Ilu pracownikow zatrudnia spolka?"}
+    ).json()
+
+    assert dane["has_answer"] is False
+    assert dane["answer"] == BRAK_INFORMACJI
+    assert dane["sources"] == []
+
+
+# --- Obsługa błędów --------------------------------------------------------
+
+
+def test_puste_pytanie_zwraca_422(baza_bez_api) -> None:
+    """Pytanie o zerowej długości odrzuca walidacja FastAPI."""
+    assert client.post("/chat", json={"question": ""}).status_code == 422
+
+
+def test_pytanie_z_samych_spacji_zwraca_400(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Pytanie z samych spacji przechodzi walidację długości, ale nie dalej."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("nieistotne")
+
+    odpowiedz = client.post("/chat", json={"question": "   "})
+
+    assert odpowiedz.status_code == 400
+    assert "puste" in odpowiedz.json()["detail"].lower()
+
+
+def test_brak_pola_question_zwraca_422(baza_bez_api) -> None:
+    """Puste ciało żądania daje błąd walidacji."""
+    assert client.post("/chat", json={}).status_code == 422
+
+
+def test_blad_modelu_zwraca_400(
+    baza_bez_api, pdf_raportu: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Błąd z API modelu jest pokazywany jako 400 z komunikatem."""
+    _wgraj_raport(pdf_raportu)
+
+    class KlientWybuchajacy:
+        @property
+        def chat(self):
+            return self
+
+        @property
+        def completions(self):
+            return self
+
+        def create(self, **kwargs):
+            from openai import OpenAIError
+
+            raise OpenAIError("model niedostępny")
+
+    monkeypatch.setattr(llm, "get_client", lambda: KlientWybuchajacy())
+
+    odpowiedz = client.post("/chat", json={"question": "przychody"})
+
+    assert odpowiedz.status_code == 400
+    assert "OpenAI" in odpowiedz.json()["detail"]
+
+
+# --- Dokumentacja ----------------------------------------------------------
+
+
+def test_schemat_openapi_wymienia_chat(baza_bez_api) -> None:
+    """Endpoint /chat jest w dokumentacji."""
+    assert "/chat" in client.get("/openapi.json").json()["paths"]

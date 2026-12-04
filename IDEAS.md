@@ -70,3 +70,28 @@ do kodu w trakcie realizacji etapów.
 - **Ponowne liczenie embeddingów po zmianie modelu.** Zmiana
   OPENAI_EMBEDDING_MODEL unieważnia wektory w bazie, ale nic tego nie
   pilnuje — wyniki po cichu się pogorszą.
+
+### Etap 4
+
+- **Odpowiedzi strumieniowane.** Dziś użytkownik czeka w ciszy, aż
+  model skończy. `stream=True` pozwoliłby pokazywać odpowiedź w miarę
+  pisania — przy dłuższych odpowiedziach to zauważalna różnica.
+- **Wymuszenie przypisów.** Model czasem odpowiada bez numerów i lista
+  źródeł wychodzi pusta. Można to wyłapać i poprosić go o poprawę albo
+  wymusić format odpowiedzi (structured output).
+- **Zapamiętanie zadanych pytań.** Potrzebne w Etapie 7 do liczenia
+  statystyk weryfikacji, a historia rozmów jest poza zakresem wersji 1
+  (SPEC sekcja 7) — tu chodzi tylko o zapis wyniku, nie o kontekst
+  rozmowy.
+- **Parametry wyszukiwania w żądaniu /chat.** Etap 8 porównuje wyniki
+  przy różnych wielkościach fragmentu i różnych top_k. Dziś trzeba
+  zmienić .env i zrestartować aplikację.
+- **Próg podobieństwa.** Przy pustej bazie wiedzy odpowiedź jest
+  uczciwa, ale gdy w bazie są same niepowiązane dokumenty, model
+  dostaje fragmenty o podobieństwie 0,1 i musi sam zauważyć, że nic
+  z nich nie wynika. Odcięcie poniżej progu oszczędziłoby tokeny.
+- **Brak powtarzalności odpowiedzi.** `gpt-6.2-sol` nie przyjmuje
+  `temperature=0`, więc dwa przebiegi tego samego pytania mogą dać
+  różne sformułowania. Przy porównywaniu przebiegów w Etapie 8 trzeba
+  będzie albo uśredniać kilka powtórzeń, albo oceniać odpowiedzi
+  modelem, nie dosłownym porównaniem tekstu.

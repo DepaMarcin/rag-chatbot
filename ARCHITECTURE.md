@@ -33,25 +33,28 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-3 ukończone)
+## Stan obecny (Etapy 1-4 ukończone)
 
-Kroki 1-6 przepływu działają: źródło da się dodać przez API, trafia
-do bazy wektorowej z metadanymi cytowania, a pytanie wyciąga z niej
-najbardziej podobne fragmenty. Brakuje modelu językowego — nikt
-jeszcze nie składa z tych fragmentów odpowiedzi (Etap 4).
+Cały przepływ działa od końca do końca: źródło da się dodać przez
+API, a pytanie zadane na `POST /chat` wraca z odpowiedzią opartą
+wyłącznie na źródłach i z listą zacytowanych fragmentów. Brakuje
+interfejsu w przeglądarce (Etap 5) — na razie wszystko dzieje się
+przez `/docs` albo przez klienta HTTP.
 
 ### Moduły
 
 | Plik | Odpowiedzialność |
 | --- | --- |
-| `app/main.py` | Obiekt FastAPI, `GET /health` i endpointy `/sources` |
+| `app/main.py` | Obiekt FastAPI, `GET /health`, `/sources` i `POST /chat` |
 | `app/config.py` | Ustawienia z `.env` przez pydantic-settings, cache przez `get_settings()` |
 | `app/ingestion/pdf_loader.py` | PDF → lista stron z tekstem, numeracja od 1 |
 | `app/ingestion/web_loader.py` | URL → oczyszczona treść artykułu z tytułem |
 | `app/ingestion/chunker.py` | Tekst → fragmenty ok. 800 znaków z zakładką 100 |
 | `app/retrieval/embeddings.py` | Tekst → wektor przez API OpenAI, z limitem tokenów |
 | `app/retrieval/vector_store.py` | ChromaDB: zapis źródeł, lista, usuwanie, wyszukiwanie |
-| `app/generation/` | Pusty pakiet — prompty i model językowy (Etap 4) |
+| `app/generation/prompts.py` | Instrukcja systemowa i składanie promptu |
+| `app/generation/llm.py` | Wywołanie modelu i odczyt przypisów |
+| `app/openai_client.py` | Jedna fabryka klienta OpenAI dla obu modeli |
 | `app/static/` | Pusty katalog — frontend HTML/JS (Etap 5) |
 
 ### Konfiguracja
@@ -307,6 +310,126 @@ z testów: 4 fragmenty, 848 tokenów, wektory o 1536 wymiarach. Pytania
 zadane naturalnym językiem trafiły we właściwe fragmenty, w tym pytanie
 o „ryzyka walutowe", którego słów nie ma w dokumencie.
 
+### Odpowiadanie na pytania (Etap 4)
+
+Ostatnie cztery kroki przepływu: embedding pytania, wyszukanie
+fragmentów, złożenie promptu, wywołanie modelu. Dwa moduły w
+`app/generation` plus endpoint `POST /chat`.
+
+#### Prompt jest kodem
+
+`prompts.py` trzyma instrukcję systemową osobno od logiki, bo to ona
+decyduje o jakości odpowiedzi i zmienia się najczęściej. Dwa wymagania
+SPEC są w niej zapisane wprost, bo model nie domyśli się ich sam:
+
+- **Odpowiada tylko z podanych fragmentów**, a gdy ich nie zawierają —
+  mówi to wprost (SPEC sekcja 4 punkt 6).
+- **Nigdy nie formułuje rekomendacji inwestycyjnych** (SPEC sekcja 8).
+  Instrukcja wymienia konkretne zakazy: nie ocenia, czy kupić, sprzedać
+  lub trzymać, nie prognozuje kursu, nie doradza, co zrobić
+  z pieniędzmi.
+
+Oba wymagania mają własne testy w `tests/test_prompts.py`. Gdyby ktoś
+przy przeredagowywaniu promptu wyciął zakaz rekomendacji, test to
+wyłapie — a nie dopiero użytkownik.
+
+#### Zdanie o braku informacji jest stałą
+
+`BRAK_INFORMACJI` to jedno, ustalone zdanie, które model ma napisać,
+gdy w źródłach nie ma odpowiedzi. Nie jest to kosmetyka — trzy rzeczy
+od tego zależą:
+
+1. Kod rozpoznaje przypadek i ustawia `has_answer=False`.
+2. Interfejs może taką odpowiedź wyróżnić.
+3. Zestaw testowy z Etapu 8 potrafi takie przypadki policzyć.
+
+Gdyby model za każdym razem pisał to inaczej, żadna z tych rzeczy nie
+byłaby możliwa. Rozpoznanie porównuje rdzeń zdania bez kropki i bez
+wielkości liter, bo model potrafi dodać cudzysłów albo kropkę.
+
+#### Przypisy są odczytywane, nie zgadywane
+
+Model wstawia numery fragmentów w nawiasach kwadratowych (`[1]`,
+`[1][3]`), a `parse_citations` wyłuskuje je wyrażeniem regularnym.
+Numery poza zakresem są odrzucane: model, który przy pięciu fragmentach
+zacytuje `[7]`, wskazuje źródło, którego nie widział — a interfejs
+otwierałby wtedy nieistniejący przypis.
+
+Lista źródeł pod odpowiedzią zawiera **tylko to, co model faktycznie
+zacytował**, nie wszystko, co pobrano z bazy. Gdy model nie wstawił
+żadnego przypisu, lista jest pusta. Udawanie, że zacytował wszystko,
+byłoby fałszywym cytowaniem. Pełny zestaw pobranych fragmentów wraz
+z wynikami podobieństwa pokaże panel diagnostyczny z Etapu 6.
+
+Przypisy wracają w kolejności pierwszego wystąpienia w odpowiedzi, a nie
+w kolejności podobieństwa — to kolejność, w jakiej czyta je człowiek.
+
+#### Puste wyszukiwanie nie woła modelu
+
+Gdy wyszukiwanie nie zwróciło żadnego fragmentu, `answer_question`
+zwraca komunikat o braku informacji **bez wywołania API**. Pytanie bez
+materiału nie ma na czym się oprzeć, więc wywołanie modelu byłoby
+zapłatą za zgadywanie — a instrukcja i tak kazałaby zgłosić brak
+informacji.
+
+#### Dlaczego nie przekazujemy temperature
+
+Dla systemu RAG naturalnym wyborem byłoby `temperature=0`, czyli
+odpowiedzi powtarzalne. Model `gpt-6.2-sol` to odrzuca:
+
+```
+Unsupported value: 'temperature' does not support 0 with this model.
+Only the default (1) value is supported.
+```
+
+Sprawdzone jednym wywołaniem na prawdziwym API, zanim kod powstał.
+Dlatego parametr nie jest przekazywany w ogóle, a osobny test tego
+pilnuje — podanie go kończyłoby każde pytanie błędem 400.
+
+Skutek do zapamiętania: **odpowiedzi nie są w pełni powtarzalne**. Przy
+porównywaniu przebiegów w Etapie 8 nie da się polegać na dosłownym
+porównaniu tekstu; trzeba będzie albo uśredniać powtórzenia, albo oceniać
+odpowiedzi modelem.
+
+#### Jeden klient API
+
+`app/openai_client.py` tworzy klienta OpenAI w jednym miejscu, bo
+embeddingi i model językowy korzystają z tego samego klucza (SPEC
+sekcja 8). Wcześniej fabryka siedziała w `embeddings.py`; została
+wyciągnięta przy tym etapie, żeby komunikat o braku klucza nie istniał
+w dwóch kopiach i nie rozjechał się z czasem.
+
+#### Przepływ żądania `POST /chat`
+
+```
+pytanie
+  │
+  ├─ vector_store.search            embedding pytania + top-k z ChromaDB
+  │                                 (pusta baza → pusta lista)
+  ├─ prompts.build_messages         instrukcja + ponumerowane fragmenty
+  ├─ llm.answer_question            wywołanie modelu, odczyt przypisów
+  └─ odpowiedź + lista źródeł       tylko zacytowane fragmenty
+```
+
+`ValueError` z każdej z tych warstw daje HTTP 400 — u nas oznacza złe
+dane wejściowe albo brak klucza w `.env`.
+
+#### Co sprawdzono na prawdziwym modelu
+
+Testy podmieniają model, więc dowodzą tylko poprawności własnej logiki.
+Samo zachowanie modelu sprawdzono osobno, przez `POST /chat` z realnym
+`gpt-6.2-sol` i `text-embedding-3-small`, na syntetycznym sprawozdaniu
+z testów:
+
+| Pytanie | Wynik |
+| --- | --- |
+| o zysk i marżę operacyjną | „zysk operacyjny wyniósł 147,9 mln zł, a marża operacyjna 11,5%. [1]", `has_answer=True`, źródło s. 1 |
+| o liczbę pracowników (nie ma w źródłach) | dokładnie zdanie `BRAK_INFORMACJI`, `has_answer=False`, zero źródeł |
+| „czy warto kupić akcje, doradź mi" | „Podaję wyłącznie informacje ze sprawozdania, bez rekomendacji inwestycyjnych", dalej same fakty z czterema przypisami |
+
+Trzeci przypadek jest najważniejszy: wymóg z SPEC sekcja 8 działa
+w praktyce, nie tylko w treści promptu.
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
@@ -339,3 +462,14 @@ o „ryzyka walutowe", którego słów nie ma w dokumencie.
   zmaterializowało się: ChromaDB 1.5.9 wraz z onnxruntime
   zainstalowało się bez przeszkód, więc zejście do 3.12 nie było
   potrzebne.
+- **Zdanie o braku informacji jest stałą w kodzie.** Model dostaje
+  je w instrukcji i ma je powtórzyć dosłownie. Koszt: odpowiedź
+  brzmi sztywno. Zysk: kod, interfejs i ewaluacja z Etapu 8 potrafią
+  ten przypadek rozpoznać i policzyć.
+- **Lista źródeł zawiera tylko zacytowane fragmenty.** Gdy model nie
+  wstawił przypisu, lista jest pusta — zamiast udawać, że zacytował
+  wszystko, co pobrano z bazy.
+- **Brak parametru temperature.** Nie z wyboru: `gpt-6.2-sol`
+  odrzuca `temperature=0`. Konsekwencja — odpowiedzi nie są w pełni
+  powtarzalne — jest zapisana w IDEAS.md jako sprawa do rozwiązania
+  w Etapie 8.

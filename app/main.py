@@ -1,17 +1,22 @@
 """Aplikacja FastAPI czatbota RAG — definicja aplikacji i endpointy.
 
-Etap 3 dodaje zarządzanie źródłami: wgranie PDF, dodanie strony po
-adresie, listę źródeł i usuwanie. Endpoint /chat dochodzi w Etapie 4.
+Etap 3 dodał zarządzanie źródłami, Etap 4 — odpowiadanie na pytania.
 
-Przepływ dodawania źródła jest ten sam dla obu rodzajów:
-wczytanie treści, podział na fragmenty, policzenie embeddingów, zapis
-do bazy wektorowej razem z metadanymi cytowania.
+Przepływ dodawania źródła jest ten sam dla obu rodzajów: wczytanie
+treści, podział na fragmenty, policzenie embeddingów, zapis do bazy
+wektorowej razem z metadanymi cytowania.
+
+Przepływ odpowiadania: embedding pytania, wyszukanie najbardziej
+podobnych fragmentów, przekazanie ich modelowi z instrukcją, by
+odpowiadał wyłącznie na ich podstawie, i złożenie odpowiedzi z listą
+zacytowanych źródeł.
 """
 
 from fastapi import FastAPI, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
+from app.generation import llm
 from app.ingestion.chunker import chunk_pdf_pages, chunk_web_page
 from app.ingestion.pdf_loader import load_pdf_bytes
 from app.ingestion.web_loader import load_url
@@ -25,7 +30,7 @@ app = FastAPI(
         "pochodzenie odpowiedzi. Nie formułuje rekomendacji "
         "inwestycyjnych."
     ),
-    version="0.3.0",
+    version="0.4.0",
 )
 
 
@@ -56,6 +61,51 @@ class DeleteResponse(BaseModel):
 
     id: str = Field(description="Identyfikator usuniętego źródła")
     deleted_chunks: int = Field(description="Liczba usuniętych fragmentów")
+
+
+class ChatRequest(BaseModel):
+    """Pytanie zadane czatbotowi."""
+
+    question: str = Field(
+        description="Pytanie o treść dodanych źródeł",
+        examples=["Jaka była marża operacyjna w 2025 roku?"],
+        min_length=1,
+    )
+
+
+class CitedSource(BaseModel):
+    """Źródło zacytowane w odpowiedzi, opisane numerem przypisu."""
+
+    number: int = Field(description="Numer przypisu użyty w odpowiedzi")
+    source_id: str = Field(description="Identyfikator źródła")
+    type: str = Field(description="Rodzaj źródła: pdf albo url")
+    name: str = Field(description="Nazwa pliku albo tytuł strony")
+    location: str = Field(description="Nazwa pliku albo adres URL")
+    page_number: int | None = Field(
+        default=None,
+        description="Numer strony PDF; pusty dla stron internetowych",
+    )
+    similarity: float = Field(
+        description="Podobieństwo fragmentu do pytania; większe to bliższe"
+    )
+
+
+class ChatResponse(BaseModel):
+    """Odpowiedź czatbota wraz z listą zacytowanych źródeł."""
+
+    question: str = Field(description="Zadane pytanie")
+    answer: str = Field(
+        description="Odpowiedź z numerami przypisów w nawiasach kwadratowych"
+    )
+    has_answer: bool = Field(
+        description=(
+            "False, gdy w dodanych źródłach nie ma odpowiedzi na pytanie"
+        )
+    )
+    sources: list[CitedSource] = Field(
+        description="Źródła, które model faktycznie zacytował"
+    )
+    model: str = Field(description="Nazwa użytego modelu językowego")
 
 
 def _na_odpowiedz(zrodlo: vector_store.Source) -> SourceResponse:
@@ -240,3 +290,66 @@ def delete_source(source_id: str) -> DeleteResponse:
         ) from blad
 
     return DeleteResponse(id=source_id, deleted_chunks=usuniete)
+
+
+# --- Odpowiadanie na pytania -----------------------------------------------
+
+
+@app.post(
+    "/chat",
+    response_model=ChatResponse,
+    summary="Pytanie o treść źródeł",
+)
+def chat(zadanie: ChatRequest) -> ChatResponse:
+    """Odpowiada na pytanie na podstawie dodanych źródeł.
+
+    Przebieg: embedding pytania, wyszukanie najbardziej podobnych
+    fragmentów (domyślnie TOP_K), przekazanie ich modelowi z instrukcją,
+    by odpowiadał wyłącznie na ich podstawie, a na koniec zebranie
+    źródeł, które model zacytował.
+
+    Lista źródeł zawiera tylko te, na które model faktycznie się
+    powołał, a nie wszystko, co pobrano z bazy. Pełny zestaw pobranych
+    fragmentów wraz z wynikami podobieństwa pokaże panel diagnostyczny
+    z Etapu 6.
+
+    Args:
+        zadanie: Żądanie z pytaniem użytkownika.
+
+    Returns:
+        Odpowiedź, znacznik braku wiedzy i lista zacytowanych źródeł.
+
+    Raises:
+        HTTPException: 400, gdy pytanie jest puste, brakuje klucza API
+            albo model zwrócił błąd.
+    """
+    try:
+        fragmenty = vector_store.search(zadanie.question)
+        odpowiedz = llm.answer_question(zadanie.question, fragmenty)
+    except ValueError as blad:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(blad)
+        ) from blad
+
+    # Numery przypisów odnoszą się do pozycji fragmentu w prompcie,
+    # liczonej od 1 — dlatego odejmujemy jedynkę przy indeksowaniu.
+    zacytowane = [
+        CitedSource(
+            number=numer,
+            source_id=fragmenty[numer - 1].source_id,
+            type=fragmenty[numer - 1].source_type,
+            name=fragmenty[numer - 1].source_name,
+            location=fragmenty[numer - 1].location,
+            page_number=fragmenty[numer - 1].page_number,
+            similarity=fragmenty[numer - 1].similarity,
+        )
+        for numer in odpowiedz.cited_fragments
+    ]
+
+    return ChatResponse(
+        question=zadanie.question,
+        answer=odpowiedz.text,
+        has_answer=odpowiedz.has_answer,
+        sources=zacytowane,
+        model=odpowiedz.model,
+    )
