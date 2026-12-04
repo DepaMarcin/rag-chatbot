@@ -63,6 +63,39 @@ class Source:
 
 
 @dataclass(frozen=True)
+class DocumentPage:
+    """Jedna strona źródła, odtworzona z zapisanych fragmentów.
+
+    Attributes:
+        page_number: Numer strony PDF albo None dla stron internetowych.
+        text: Tekst strony — ten sam, względem którego liczone są
+            przesunięcia fragmentów.
+    """
+
+    page_number: int | None
+    text: str
+
+
+@dataclass(frozen=True)
+class Document:
+    """Źródło wraz z treścią jego stron, na potrzeby czytnika.
+
+    Attributes:
+        id: Identyfikator źródła.
+        type: Rodzaj źródła: "pdf" albo "url".
+        name: Nazwa pliku albo tytuł strony.
+        location: Nazwa pliku albo adres URL.
+        pages: Strony w kolejności numerów.
+    """
+
+    id: str
+    type: str
+    name: str
+    location: str
+    pages: list[DocumentPage]
+
+
+@dataclass(frozen=True)
 class SearchResult:
     """Fragment znaleziony dla zapytania, razem z metadanymi cytowania.
 
@@ -386,3 +419,95 @@ def search(
         )
 
     return wyniki
+
+
+def _odtworz_tekst_strony(fragmenty: list[tuple[int, int, str]]) -> str:
+    """Odtwarza tekst strony z jej fragmentów i ich przesunięć.
+
+    Nie przechowujemy pełnego tekstu strony osobno — i nie musimy.
+    Każdy fragment spełnia niezmiennik z Etapu 2:
+
+        fragment.text == tekst_strony[start_char:end_char]
+
+    a fragmenty pokrywają stronę w sposób ciągły (zakładka sprawia, że
+    kolejny zaczyna się przed końcem poprzedniego). Wystarczy więc
+    wstawić każdy fragment na jego miejsce w buforze. Odtworzony tekst
+    jest **dokładnie** ten sam, względem którego liczone były
+    przesunięcia — dlatego podświetlanie akapitu w Etapie 6 wskaże
+    właściwe miejsce.
+
+    Miejsca nieobjęte żadnym fragmentem wypełniamy spacją. Dotyczy to
+    wyłącznie odstępów przyciętych na granicach cięcia — treść nie ginie.
+
+    Args:
+        fragmenty: Trójki (start_char, end_char, tekst) jednej strony.
+
+    Returns:
+        Odtworzony tekst strony.
+    """
+    if not fragmenty:
+        return ""
+
+    dlugosc = max(koniec for _, koniec, _ in fragmenty)
+    bufor = [" "] * dlugosc
+
+    for start, koniec, tekst in sorted(fragmenty):
+        bufor[start:koniec] = list(tekst)
+
+    return "".join(bufor)
+
+
+def get_document(source_id: str, path: Path | None = None) -> Document:
+    """Zwraca źródło wraz z treścią jego stron.
+
+    Potrzebne czytnikowi z Etapu 5: prawa kolumna pokazuje stronę
+    dokumentu, a tej treści nie ma w żadnym innym endpoincie.
+
+    Args:
+        source_id: Identyfikator źródła.
+        path: Katalog bazy; None bierze wartość z konfiguracji.
+
+    Returns:
+        Dokument ze stronami w kolejności numerów. Strona internetowa
+        ma jedną stronę o numerze None.
+
+    Raises:
+        KeyError: Gdy w bazie nie ma źródła o takim identyfikatorze.
+    """
+    zapis = get_collection(path).get(
+        where={"source_id": source_id}, include=["documents", "metadatas"]
+    )
+
+    metadane = zapis["metadatas"] or []
+    if not metadane:
+        raise KeyError(source_id)
+
+    dokumenty = zapis["documents"] or []
+
+    # Grupujemy fragmenty po stronach. Klucz None dotyczy stron
+    # internetowych, które nie mają stronicowania.
+    strony: dict[int | None, list[tuple[int, int, str]]] = {}
+    for meta, tekst in zip(metadane, dokumenty):
+        numer_strony = meta.get("page_number")
+        klucz = int(numer_strony) if numer_strony is not None else None
+        strony.setdefault(klucz, []).append(
+            (int(meta["start_char"]), int(meta["end_char"]), tekst)
+        )
+
+    pierwsze = metadane[0]
+
+    return Document(
+        id=source_id,
+        type=str(pierwsze["source_type"]),
+        name=str(pierwsze["source_name"]),
+        location=str(pierwsze["location"]),
+        pages=[
+            DocumentPage(
+                page_number=numer,
+                text=_odtworz_tekst_strony(strony[numer]),
+            )
+            # None sortujemy jako 0, żeby strona internetowa (jedyna)
+            # nie wywaliła porównania z liczbami.
+            for numer in sorted(strony, key=lambda n: n if n is not None else 0)
+        ],
+    )

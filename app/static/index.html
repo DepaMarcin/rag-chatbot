@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czatbot RAG — czytnik</title>
+<!--
+  Newsreader dla treści, Inter dla interfejsu (SPEC sekcja 9).
+  Kroje pobieramy z Google Fonts. Bez połączenia z siecią zadziała
+  zapasowy stos krojów systemowych zapisany w styl.css.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap">
+<link rel="stylesheet" href="/static/styl.css">
+</head>
+<body>
+
+<div class="czytnik">
+
+  <header class="pasek">
+    <label class="tylko-dla-czytnika" for="wybor-dokumentu">Otwarty dokument</label>
+    <select id="wybor-dokumentu" class="wybor-dokumentu">
+      <option value="">Brak źródeł</option>
+    </select>
+
+    <div class="nawigacja-stron">
+      <button type="button" id="strona-poprzednia" class="ikona-przycisk" aria-label="Poprzednia strona" disabled>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <span id="licznik-stron" class="nawigacja-stron__licznik liczby">—</span>
+      <button type="button" id="strona-nastepna" class="ikona-przycisk" aria-label="Następna strona" disabled>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+
+    <div class="pasek__odstep"></div>
+
+    <a href="/zrodla" id="link-zrodel" class="link-zrodel">Źródła (0)</a>
+    <a href="/zrodla" class="przycisk-glowny">Dodaj źródło</a>
+  </header>
+
+  <div class="czytnik__tresc">
+
+    <section class="kolumna-odpowiedzi" aria-label="Pytanie i odpowiedź">
+      <div class="rozmowa">
+        <div id="blok-pytania" hidden>
+          <div class="etykieta">Pytanie</div>
+          <h1 id="tresc-pytania" class="pytanie"></h1>
+        </div>
+
+        <div id="podpowiedz-startowa" class="podpowiedz">
+          Zadaj pytanie o treść dodanych źródeł. Odpowiedź powstaje
+          wyłącznie na ich podstawie i podaje, z czego pochodzi.
+        </div>
+
+        <div id="tresc-odpowiedzi" class="odpowiedz" hidden></div>
+
+        <div id="blok-przypisow" class="przypisy" hidden>
+          <div class="etykieta">Przypisy</div>
+          <ol id="lista-przypisow" class="przypisy__lista"></ol>
+        </div>
+
+        <div id="komunikat-bledu" class="blad" role="alert" hidden></div>
+      </div>
+
+      <form class="pole-pytania" id="formularz-pytania">
+        <label class="tylko-dla-czytnika" for="pole-pytania">Kolejne pytanie</label>
+        <div class="pole-pytania__wiersz">
+          <input id="pole-pytania" class="pole-pytania__input" type="text"
+                 placeholder="Kolejne pytanie…" autocomplete="off" required>
+          <button type="submit" id="wyslij-pytanie" class="pole-pytania__wyslij" aria-label="Zadaj pytanie">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="kolumna-dokumentu" aria-label="Strona dokumentu">
+      <article class="strona" id="strona-dokumentu">
+        <div class="strona__naglowek" id="naglowek-strony">Brak otwartego dokumentu</div>
+        <div class="strona__tresc strona--pusta" id="tresc-strony">Dodaj źródło, aby zobaczyć jego treść.</div>
+      </article>
+      <div class="strona__numer liczby" id="numer-strony"></div>
+    </section>
+
+  </div>
+</div>
+
+<script src="/static/czytnik.js"></script>
+</body>
+</html>

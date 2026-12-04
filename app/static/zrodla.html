@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czatbot RAG — źródła</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap">
+<link rel="stylesheet" href="/static/styl.css">
+</head>
+<body>
+
+<div class="czytnik">
+
+  <header class="pasek">
+    <a href="/" class="link-zrodel link-powrotu">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      Wróć do czytnika
+    </a>
+    <div class="pasek__odstep"></div>
+    <span id="licznik-fragmentow" class="liczby licznik-paska"></span>
+  </header>
+
+  <div class="ekran-zrodel">
+    <div class="ekran-zrodel__kolumna">
+
+      <h1 class="naglowek-strony">Źródła</h1>
+      <p class="wprowadzenie">
+        Dokumenty, na których opiera się każda odpowiedź. Po dodaniu pliku
+        tekst jest dzielony na fragmenty i zapisywany w bazie wektorowej.
+      </p>
+
+      <div class="dodawanie" id="obszar-dodawania">
+        <div class="dodawanie__pole">
+          <div class="dodawanie__tytul">Przeciągnij pliki PDF w to miejsce</div>
+          <div>
+            <button type="button" id="wybierz-plik" class="przycisk-glowny">Wybierz z dysku</button>
+            <input type="file" id="pole-pliku" accept="application/pdf,.pdf" multiple hidden>
+          </div>
+        </div>
+
+        <div class="dodawanie__pole">
+          <label class="dodawanie__tytul" for="pole-adresu">albo wklej adres strony</label>
+          <form id="formularz-adresu" class="pole-liniowe">
+            <input id="pole-adresu" class="pole-liniowe__input" type="url"
+                   placeholder="https://..." autocomplete="off" required>
+            <button type="submit" id="dodaj-adres" class="przycisk-tekstowy">Dodaj</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="komunikat" class="blad" role="alert" hidden></div>
+
+      <div class="lista-naglowek">
+        <span class="etykieta" id="naglowek-listy">W bazie — 0</span>
+        <span class="etykieta">Fragmenty</span>
+      </div>
+
+      <div id="lista-zrodel"></div>
+
+      <p class="stopka-informacyjna">
+        Tekst każdego źródła jest dzielony na fragmenty i zamieniany na
+        embeddingi. Rozmiar fragmentu, zakładkę, model i klucz API ustawia
+        się w pliku <span class="kod">.env</span>.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="/static/zrodla.js"></script>
+</body>
+</html>

@@ -12,7 +12,11 @@ odpowiadał wyłącznie na ich podstawie, i złożenie odpowiedzi z listą
 zacytowanych źródeł.
 """
 
+from pathlib import Path
+
 from fastapi import FastAPI, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
@@ -30,7 +34,19 @@ app = FastAPI(
         "pochodzenie odpowiedzi. Nie formułuje rekomendacji "
         "inwestycyjnych."
     ),
-    version="0.4.0",
+    version="0.5.0",
+)
+
+# Katalog z plikami interfejsu. Liczony względem tego pliku, a nie
+# względem katalogu uruchomienia — inaczej aplikacja działałaby tylko
+# wtedy, gdy uvicorn startuje z katalogu projektu.
+KATALOG_STATIC = Path(__file__).parent / "static"
+
+# Pliki pomocnicze interfejsu (CSS, JavaScript) serwujemy pod /static.
+# Same strony mają własne adresy poniżej, żeby nie kończyły się na
+# „.html" w pasku przeglądarki.
+app.mount(
+    "/static", StaticFiles(directory=KATALOG_STATIC), name="static"
 )
 
 
@@ -61,6 +77,29 @@ class DeleteResponse(BaseModel):
 
     id: str = Field(description="Identyfikator usuniętego źródła")
     deleted_chunks: int = Field(description="Liczba usuniętych fragmentów")
+
+
+class DocumentPageResponse(BaseModel):
+    """Jedna strona dokumentu w postaci zwracanej przez API."""
+
+    page_number: int | None = Field(
+        default=None,
+        description="Numer strony PDF; pusty dla stron internetowych",
+    )
+    text: str = Field(description="Tekst strony")
+
+
+class DocumentResponse(BaseModel):
+    """Źródło wraz z treścią stron — materiał dla prawej kolumny czytnika."""
+
+    id: str = Field(description="Identyfikator źródła")
+    type: str = Field(description="Rodzaj źródła: pdf albo url")
+    name: str = Field(description="Nazwa pliku albo tytuł strony")
+    location: str = Field(description="Nazwa pliku albo adres URL")
+    page_count: int = Field(description="Liczba stron z tekstem")
+    pages: list[DocumentPageResponse] = Field(
+        description="Strony w kolejności numerów"
+    )
 
 
 class ChatRequest(BaseModel):
@@ -292,6 +331,57 @@ def delete_source(source_id: str) -> DeleteResponse:
     return DeleteResponse(id=source_id, deleted_chunks=usuniete)
 
 
+@app.get(
+    "/sources/{source_id}/document",
+    response_model=DocumentResponse,
+    summary="Treść stron źródła",
+)
+def get_source_document(source_id: str) -> DocumentResponse:
+    """Zwraca treść stron źródła, żeby czytnik mógł je pokazać.
+
+    Endpoint nie jest wymieniony na liście w SPEC sekcja 5, ale czytnik
+    z sekcji 9 pokazuje stronę dokumentu w prawej kolumnie — bez tej
+    treści nie ma czego wyświetlić.
+
+    Tekst stron jest odtwarzany z zapisanych fragmentów i ich przesunięć,
+    więc jest dokładnie tym tekstem, względem którego liczone są
+    przesunięcia cytowań. Dzięki temu podświetlanie akapitu w Etapie 6
+    wskaże właściwe miejsce.
+
+    Uwaga: liczba stron to liczba stron **z tekstem**. Strony bez
+    warstwy tekstowej są pomijane przy wczytywaniu PDF, więc dokument
+    o 112 stronach może mieć tu mniej.
+
+    Args:
+        source_id: Identyfikator źródła z listy źródeł.
+
+    Returns:
+        Źródło wraz ze stronami i ich treścią.
+
+    Raises:
+        HTTPException: 404, gdy w bazie nie ma takiego źródła.
+    """
+    try:
+        dokument = vector_store.get_document(source_id)
+    except KeyError as blad:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Nie ma źródła o identyfikatorze {source_id}.",
+        ) from blad
+
+    return DocumentResponse(
+        id=dokument.id,
+        type=dokument.type,
+        name=dokument.name,
+        location=dokument.location,
+        page_count=len(dokument.pages),
+        pages=[
+            DocumentPageResponse(page_number=strona.page_number, text=strona.text)
+            for strona in dokument.pages
+        ],
+    )
+
+
 # --- Odpowiadanie na pytania -----------------------------------------------
 
 
@@ -353,3 +443,30 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
         sources=zacytowane,
         model=odpowiedz.model,
     )
+
+
+# --- Strony interfejsu -----------------------------------------------------
+#
+# Deklarowane na końcu, po endpointach API, żeby czytanie pliku szło od
+# danych do widoku. Adresy są rozłączne z adresami API: "/sources"
+# zwraca JSON, a ekran zarządzania źródłami mieszka pod "/zrodla".
+
+
+@app.get("/", include_in_schema=False)
+def strona_czytnika() -> FileResponse:
+    """Serwuje czytnik — główny ekran aplikacji.
+
+    Returns:
+        Plik index.html z katalogu static.
+    """
+    return FileResponse(KATALOG_STATIC / "index.html")
+
+
+@app.get("/zrodla", include_in_schema=False)
+def strona_zrodel() -> FileResponse:
+    """Serwuje ekran zarządzania źródłami.
+
+    Returns:
+        Plik zrodla.html z katalogu static.
+    """
+    return FileResponse(KATALOG_STATIC / "zrodla.html")

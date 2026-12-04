@@ -33,19 +33,20 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-4 ukończone)
+## Stan obecny (Etapy 1-5 ukończone)
 
-Cały przepływ działa od końca do końca: źródło da się dodać przez
-API, a pytanie zadane na `POST /chat` wraca z odpowiedzią opartą
-wyłącznie na źródłach i z listą zacytowanych fragmentów. Brakuje
-interfejsu w przeglądarce (Etap 5) — na razie wszystko dzieje się
-przez `/docs` albo przez klienta HTTP.
+Cały przepływ działa od końca do końca i ma twarz: pod `/` stoi
+czytnik, pod `/zrodla` ekran dodawania i listy źródeł. Pytanie zadane
+w lewej kolumnie wraca z odpowiedzią opartą wyłącznie na źródłach
+i z przypisami, a prawa kolumna pokazuje treść wybranego dokumentu.
+Kliknięcie przypisu nie przewija jeszcze dokumentu do akapitu —
+to Etap 6.
 
 ### Moduły
 
 | Plik | Odpowiedzialność |
 | --- | --- |
-| `app/main.py` | Obiekt FastAPI, `GET /health`, `/sources` i `POST /chat` |
+| `app/main.py` | Obiekt FastAPI, `GET /health`, `/sources`, `POST /chat`, widoki HTML |
 | `app/config.py` | Ustawienia z `.env` przez pydantic-settings, cache przez `get_settings()` |
 | `app/ingestion/pdf_loader.py` | PDF → lista stron z tekstem, numeracja od 1 |
 | `app/ingestion/web_loader.py` | URL → oczyszczona treść artykułu z tytułem |
@@ -55,7 +56,11 @@ przez `/docs` albo przez klienta HTTP.
 | `app/generation/prompts.py` | Instrukcja systemowa i składanie promptu |
 | `app/generation/llm.py` | Wywołanie modelu i odczyt przypisów |
 | `app/openai_client.py` | Jedna fabryka klienta OpenAI dla obu modeli |
-| `app/static/` | Pusty katalog — frontend HTML/JS (Etap 5) |
+| `app/static/index.html` | Czytnik: pasek, kolumna odpowiedzi, kolumna dokumentu |
+| `app/static/zrodla.html` | Ekran źródeł: dodawanie plików i adresów, lista |
+| `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, nawigacja stron |
+| `app/static/zrodla.js` | Logika ekranu źródeł: dodawanie i usuwanie |
+| `app/static/styl.css` | Wariant „Atrament" ze SPEC sekcja 9, jeden arkusz |
 
 ### Konfiguracja
 
@@ -430,15 +435,105 @@ z testów:
 Trzeci przypadek jest najważniejszy: wymóg z SPEC sekcja 8 działa
 w praktyce, nie tylko w treści promptu.
 
+### Interfejs w przeglądarce (Etap 5)
+
+#### Dwa ekrany, zero budowania
+
+SPEC sekcja 1 mówi wprost: zwykły HTML i JavaScript serwowane przez
+FastAPI, bez frameworka. Dlatego w `app/static/` leżą cztery pliki
+statyczne i nie ma ani `package.json`, ani kroku budowania. FastAPI
+montuje katalog pod `/static`, a dwa widoki (`GET /` i `GET /zrodla`)
+zwracają gotowe pliki HTML przez `FileResponse`. Oba mają
+`include_in_schema=False` — dokumentacja API opisuje API, nie strony.
+
+| Adres | Plik | Rola |
+| --- | --- | --- |
+| `/` | `index.html` + `czytnik.js` | Pytanie, odpowiedź z przypisami, treść dokumentu |
+| `/zrodla` | `zrodla.html` + `zrodla.js` | Dodawanie PDF i stron www, lista, usuwanie |
+
+Skrypty nie dzielą kodu między sobą: każdy ekran ma własny plik
+i własny `pobierzJson`. Przy dwóch ekranach wspólny moduł kosztowałby
+więcej (import, kolejność ładowania) niż oszczędza.
+
+#### Endpoint z treścią dokumentu
+
+Prawa kolumna czytnika pokazuje stronę źródła, a SPEC sekcja 5 nie
+wymienia endpointu, który by jej tę treść dał. Dołożyliśmy
+`GET /sources/{source_id}/document`, bo bez niego ekran z sekcji 9
+nie może powstać. Endpoint nie przyjmuje żadnych parametrów poza
+identyfikatorem i nie sięga do modelu.
+
+Treść stron nie jest przechowywana osobno. ChromaDB trzyma fragmenty
+wraz z `start_char` i `end_char`, więc `_odtworz_tekst_strony` składa
+stronę z powrotem: alokuje bufor długości ostatniego `end_char`
+i wkleja każdy fragment na jego miejsce. Zakładka między fragmentami
+nie szkodzi — nakładające się znaki są identyczne.
+
+Jedno zastrzeżenie: odtworzony tekst to oryginał bez białych znaków
+na samych brzegach strony, bo chunker przycina granice fragmentów.
+W środku strony nic nie ginie, co sprawdza test porównujący
+odtworzenie znak w znak z wyjściem `pdf_loader`.
+
+#### Dlaczego nie `innerHTML`
+
+Odpowiedź modelu trafia na stronę przez `textContent` i węzły
+tekstowe, nigdy przez `innerHTML`. Treść źródeł pochodzi z PDF-ów
+i stron internetowych, więc nie jest zaufana; `innerHTML` oznaczałby,
+że akapit z dokumentu może wstrzyknąć znacznik do naszej strony.
+Znaczniki `[n]` zamieniamy na elementy `sup` ręcznie, w
+`zbudujOdpowiedz`, przechodząc tekst wyrażeniem regularnym.
+
+Dwa przypisy obok siebie rozdziela przecinek, bo `[1][2]` bez
+separatora czyta się jak jeden numer 12. Przecinek wstawia JavaScript,
+a nie reguła CSS `sup + sup`, bo selektor sąsiedztwa pomija węzły
+tekstowe i trafiałby także w przypisy rozdzielone całym zdaniem.
+
+#### Odstępstwo od tabeli kolorów
+
+SPEC sekcja 9 podaje jednocześnie paletę i wymóg kontrastu minimum
+4,5:1. Tych dwóch wymagań nie da się spełnić naraz: `#7A8697` na tle
+lewej kolumny `#1A212B` daje 4,38:1. Wygrywa reguła liczbowa, bo jest
+wymogiem dostępności, a nie estetyki — w lewej kolumnie używamy
+`--tekst-wyciszony-na-kolumnie` (`#9BA6B4`, 6,56:1). Tam, gdzie
+oryginalny odcień przechodzi próg (pasek górny 4,73:1, tło pod stroną
+5,12:1), zostaje bez zmian. Odstępstwo jest opisane komentarzem
+w `styl.css`, przy zmiennej.
+
+#### Co pilnują testy
+
+Testy frontendu nie uruchamiają przeglądarki, więc sprawdzają to, co
+da się sprawdzić statycznie i przez `TestClient`:
+
+- strony i pliki statyczne odpowiadają 200 z właściwym typem treści,
+- widoki HTML nie zaśmiecają schematu OpenAPI,
+- każde `getElementById` ze skryptu ma swój `id` w odpowiednim HTML,
+- każda klasa dokładana przez `classList` ma regułę w `styl.css`,
+- `get_document` odtwarza strony znak w znak i podnosi `KeyError`
+  dla nieznanego źródła.
+
+Dwa ostatnie punkty łapią najczęstszy błąd przy ręcznym HTML: literówkę
+w identyfikatorze albo nazwie klasy, której nikt nie zauważy, dopóki
+ekran po prostu nie przestanie działać.
+
+#### Co sprawdzono w przeglądarce
+
+Testy nie rysują pikseli, więc wygląd i cały przepływ sprawdzono
+osobno, w przeglądarce, na uruchomionej aplikacji:
+
+| Co | Wynik |
+| --- | --- |
+| PDF dodany przez API, pytanie o marżę i zysk | odpowiedź z przypisami `[1][2]`, lista przypisów ze stroną źródła |
+| strzałki w pasku | `s. 1 / 2` → `s. 2 / 2`, przycisk „dalej" gaśnie na ostatniej stronie |
+| adres `https://httpbin.org/html` dodany z ekranu źródeł | 6 fragmentów, tytuł z metadanych strony |
+| źródło typu url w czytniku | licznik pokazuje „strona www", obie strzałki nieaktywne |
+| usunięcie źródła z listy | potwierdzenie, lista pusta, licznik fragmentów znika |
+| okno 880 px | kolumny układają się jedna pod drugą, dokument na górze |
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
   jest faktycznie używane. Dzięki temu `pip install -r requirements.txt`
   zawsze działa i nie ciągnie bibliotek, których kod jeszcze nie woła.
-- **Python 3.14.** Spełnia wymóg SPEC (3.11+). `pypdf` i `trafilatura`
-  zainstalowały się bez problemu. Ryzyko do sprawdzenia na Etapie 3:
-  ChromaDB i jej zależności binarne mogą nie mieć gotowych paczek dla
-  3.14 — wtedy trzeba będzie zejść do 3.12.
 - **Pobieranie oddzielone od oczyszczania.** Dzięki temu testy
   ekstrakcji nie zależą od sieci. Koszt: dwie funkcje tam, gdzie
   wystarczyłaby jedna — `load_url` je skleja.
@@ -473,3 +568,13 @@ w praktyce, nie tylko w treści promptu.
   odrzuca `temperature=0`. Konsekwencja — odpowiedzi nie są w pełni
   powtarzalne — jest zapisana w IDEAS.md jako sprawa do rozwiązania
   w Etapie 8.
+- **Treść strony odtwarzana z fragmentów, nie przechowywana osobno.**
+  Baza i tak trzyma tekst fragmentu z przesunięciami, więc druga kopia
+  całych stron byłaby miejscem, w którym dane mogą się rozjechać.
+  Koszt: brzegowe białe znaki strony przepadają.
+- **Dostępność wygrywa z tabelą kolorów.** Gdy paleta ze SPEC i wymóg
+  kontrastu 4,5:1 z tej samej sekcji są sprzeczne, trzymamy się
+  liczby, a odstępstwo opisujemy przy zmiennej w `styl.css`.
+- **Żadnego `innerHTML` w kodzie strony.** Odpowiedź i treść
+  dokumentu pochodzą z niezaufanych źródeł, więc trafiają na stronę
+  wyłącznie jako węzły tekstowe.

@@ -95,3 +95,20 @@ do kodu w trakcie realizacji etapów.
   różne sformułowania. Przy porównywaniu przebiegów w Etapie 8 trzeba
   będzie albo uśredniać kilka powtórzeń, albo oceniać odpowiedzi
   modelem, nie dosłownym porównaniem tekstu.
+- **Wiele pytań w jednej sesji czytnika.** Dziś kolejne pytanie
+  zastępuje poprzednie: ekran pokazuje jedną parę pytanie–odpowiedź.
+  Historia rozmowy jest poza zakresem wersji 1 (SPEC sekcja 7), ale
+  lista zadanych pytań, bez przekazywania ich modelowi, byłaby tania
+  i wygodna.
+- **Wgrywanie wielu PDF-ów naraz.** Ekran źródeł wysyła pliki jeden
+  po drugim i czeka na każdy. Przy kilkunastu dokumentach widać to
+  gołym okiem; równoległe żądania albo pasek postępu przyspieszyłyby
+  pracę.
+- **Pamięć ostatnio otwartego dokumentu.** Po odświeżeniu czytnik
+  zawsze wraca do pierwszego źródła z listy i jego pierwszej strony.
+  Zapis w `localStorage` albo numer strony w adresie przywracałby
+  miejsce, w którym się było.
+- **Tryb jasny.** SPEC sekcja 9 opisuje tylko wariant „Atrament".
+  Układ stoi na zmiennych CSS, więc druga paleta kosztowałaby jeden
+  blok `:root` i przełącznik — ale wygląd jest wymaganiem, więc to
+  decyzja autora, nie implementacji.

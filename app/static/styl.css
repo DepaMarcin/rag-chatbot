@@ -1,0 +1,666 @@
+/* Styl czytnika — wariant „Atrament" (SPEC sekcja 9).
+ *
+ * Wygląd jest wymaganiem, nie dowolnością implementacji, dlatego
+ * wszystkie wartości pochodzą z sekcji 9: tabela kolorów, typografia
+ * i zasady stylu. Jedno odstępstwo jest opisane niżej, przy
+ * --tekst-wyciszony.
+ */
+
+:root {
+  /* Tabela kolorów ze SPEC sekcja 9 */
+  --tlo-interfejsu: #141A22;
+  --tlo-kolumny: #1A212B;
+  --tlo-dokumentu: #0D1117;
+  --obramowanie: #2B3542;
+  --linia-wlosowa: #232C37;
+  --tekst-glowny: #E7EBF0;
+  --tekst-drugorzedny: #9BA6B4;
+  --tekst-wyciszony: #7A8697;
+  --akcent: #8FB5E6;
+  --przycisk-glowny: #2F6FB5;
+  --strona-dokumentu: #F8F7F4;
+  --tekst-dokumentu: #23282E;
+  --podswietlenie: #FBEFC6;
+  --pasek-podswietlenia: #C9A227;
+
+  /* Odstępstwo od tabeli, świadome.
+   *
+   * SPEC wymaga kontrastu tekstu minimum 4,5:1, ale --tekst-wyciszony
+   * (#7A8697) na tle lewej kolumny (#1A212B) daje 4,38:1 — czyli mniej.
+   * Oba wymagania sekcji 9 nie mogą być spełnione naraz, więc w lewej
+   * kolumnie używamy ciemniejszego odcienia drugorzędnego (6,56:1).
+   * Tam, gdzie tekst wyciszony przechodzi (pasek górny 4,73:1, tło pod
+   * stroną 5,12:1), zostaje bez zmian.
+   */
+  --tekst-wyciszony-na-kolumnie: #9BA6B4;
+
+  /* Typografia ze SPEC sekcja 9 */
+  --font-tresci: Newsreader, Georgia, "Times New Roman", serif;
+  --font-interfejsu: Inter, system-ui, -apple-system, sans-serif;
+
+  --wysokosc-paska: 52px;
+  --szerokosc-kolumny: 440px;
+  --szerokosc-strony: 720px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--tlo-interfejsu);
+  color: var(--tekst-glowny);
+  font-family: var(--font-interfejsu);
+  font-size: 14px;
+}
+
+a {
+  color: var(--akcent);
+}
+
+a:hover {
+  color: var(--tekst-glowny);
+}
+
+/* Liczby w jednakowej szerokości — numery stron i wyniki podobieństwa
+ * nie mogą przeskakiwać przy zmianie wartości (SPEC sekcja 9). */
+.liczby {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Etykiety sekcji: wersaliki, 10 px, odstęp 1,4 px (SPEC sekcja 9). */
+.etykieta {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--tekst-wyciszony-na-kolumnie);
+}
+
+/* Tylko dla czytników ekranu — nie znika z drzewa dostępności. */
+.tylko-dla-czytnika {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* --- Pasek górny ---------------------------------------------------- */
+
+.pasek {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 0 24px;
+  min-height: var(--wysokosc-paska);
+  border-bottom: 1px solid var(--obramowanie);
+  background: var(--tlo-interfejsu);
+}
+
+.pasek__odstep {
+  flex: 1 1 auto;
+}
+
+/* Wybór dokumentu: rozwijana lista udająca przycisk z makiety.
+ * Używamy prawdziwego <select>, bo obsługa klawiaturą i czytnikiem
+ * ekranu działa wtedy sama. */
+.wybor-dokumentu {
+  min-height: 44px;
+  padding: 0 24px 0 0;
+  max-width: 320px;
+  background: transparent;
+  border: none;
+  color: var(--tekst-glowny);
+  font-family: var(--font-interfejsu);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  appearance: none;
+  /* Strzałka jako kreskowy SVG w tle — bez emoji (SPEC sekcja 9). */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23E7EBF0' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right center;
+}
+
+.wybor-dokumentu option {
+  background: var(--tlo-kolumny);
+  color: var(--tekst-glowny);
+}
+
+.nawigacja-stron {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--tekst-drugorzedny);
+}
+
+.nawigacja-stron__licznik {
+  font-size: 12px;
+  min-width: 86px;
+  text-align: center;
+}
+
+/* Elementy klikalne minimum 44 px (SPEC sekcja 9). */
+.ikona-przycisk {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--tekst-drugorzedny);
+  cursor: pointer;
+}
+
+.ikona-przycisk:hover:not(:disabled) {
+  color: var(--tekst-glowny);
+}
+
+.ikona-przycisk:disabled {
+  color: var(--tekst-wyciszony);
+  cursor: default;
+}
+
+.link-zrodel {
+  font-size: 12px;
+  text-decoration: none;
+  border-bottom: 1px solid #35404E;
+  padding-bottom: 1px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.przycisk-glowny {
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--przycisk-glowny);
+  color: #ffffff;
+  border: none;
+  border-radius: 2px;
+  font-family: var(--font-interfejsu);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.przycisk-glowny:hover {
+  background: #3A7FC6;
+}
+
+/* --- Układ dwukolumnowy --------------------------------------------- */
+
+.czytnik {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.czytnik__tresc {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.kolumna-odpowiedzi {
+  flex: 0 1 var(--szerokosc-kolumny);
+  min-width: 340px;
+  display: flex;
+  flex-direction: column;
+  background: var(--tlo-kolumny);
+  border-right: 1px solid var(--obramowanie);
+}
+
+.kolumna-dokumentu {
+  /* Duża waga rozciągania, żeby prawa część brała całą resztę
+   * szerokości, a lewa trzymała się swoich 440 px. */
+  flex: 999 1 560px;
+  min-width: 0;
+  background: var(--tlo-dokumentu);
+  padding: 28px 28px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* --- Lewa kolumna --------------------------------------------------- */
+
+.rozmowa {
+  flex: 1 1 auto;
+  padding: 36px 32px 24px;
+  min-width: 0;
+}
+
+.pytanie {
+  margin: 10px 0 28px;
+  font-family: var(--font-tresci);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.2px;
+  color: var(--tekst-glowny);
+  overflow-wrap: anywhere;
+}
+
+.odpowiedz {
+  font-family: var(--font-tresci);
+  font-size: 17px;
+  line-height: 1.72;
+  color: var(--tekst-glowny);
+}
+
+.odpowiedz p {
+  margin: 0 0 14px;
+}
+
+.odpowiedz p:last-child {
+  margin-bottom: 0;
+}
+
+/* Numer przypisu w indeksie górnym, czcionką interfejsu — żeby nie
+ * mieszał się z tekstem odpowiedzi (SPEC sekcja 9). */
+.odpowiedz sup {
+  font-family: var(--font-interfejsu);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--akcent);
+  margin-left: 1px;
+}
+
+
+/* Odpowiedź „brak informacji w źródłach" wyróżniona wyciszeniem,
+ * nie kolorową plakietką (SPEC sekcja 9 zabrania plakietek). */
+.odpowiedz--brak {
+  color: var(--tekst-drugorzedny);
+  font-style: italic;
+}
+
+.przypisy {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--linia-wlosowa);
+}
+
+.przypisy__lista {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.przypis {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.przypis__numer {
+  flex: 0 0 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--akcent);
+}
+
+.przypis__zrodlo {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--tekst-drugorzedny);
+  overflow-wrap: anywhere;
+}
+
+.podpowiedz {
+  font-family: var(--font-tresci);
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--tekst-drugorzedny);
+}
+
+.blad {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--pasek-podswietlenia);
+  background: var(--tlo-interfejsu);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--tekst-glowny);
+  /* Komunikat o kilku plikach sklejamy znakami nowej linii. */
+  white-space: pre-line;
+}
+
+/* Potwierdzenie udanej operacji: ten sam blok, spokojniejszy akcent. */
+.blad--informacja {
+  border-left-color: var(--akcent);
+  color: var(--tekst-drugorzedny);
+}
+
+/* Powrot z ekranu zrodel do czytnika: link w pasku bez podkreslenia. */
+.link-powrotu {
+  border-bottom: none;
+  gap: 8px;
+}
+
+/* Licznik fragmentow po prawej stronie paska. */
+.licznik-paska {
+  font-size: 12px;
+  color: var(--tekst-drugorzedny);
+}
+
+/* Pole pytania: sama linia dolna, bez ramki (SPEC sekcja 9). */
+.pole-pytania {
+  padding: 16px 32px 24px;
+  border-top: 1px solid var(--obramowanie);
+}
+
+.pole-pytania__wiersz {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--akcent);
+  padding-bottom: 6px;
+}
+
+.pole-pytania__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--tekst-glowny);
+  font-family: var(--font-tresci);
+  font-size: 16px;
+}
+
+.pole-pytania__input::placeholder {
+  color: var(--tekst-wyciszony-na-kolumnie);
+}
+
+.pole-pytania__input:focus {
+  outline: none;
+}
+
+.pole-pytania__wiersz:focus-within {
+  border-bottom-color: var(--tekst-glowny);
+}
+
+.pole-pytania__wyslij {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  margin: -4px -10px -4px 0;
+  background: transparent;
+  border: none;
+  color: var(--akcent);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pole-pytania__wyslij:disabled {
+  color: var(--tekst-wyciszony);
+  cursor: default;
+}
+
+/* --- Prawa część: strona dokumentu ---------------------------------- */
+
+/* Jedyny cień w całym interfejsie — SPEC sekcja 9 dopuszcza go
+ * wyłącznie pod stroną dokumentu. */
+.strona {
+  width: 100%;
+  max-width: var(--szerokosc-strony);
+  background: var(--strona-dokumentu);
+  border: 1px solid var(--obramowanie);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  padding: 52px 60px;
+  font-family: var(--font-tresci);
+  color: var(--tekst-dokumentu);
+}
+
+.strona__naglowek {
+  font-family: var(--font-interfejsu);
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #5c646e;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e3e1dc;
+  overflow-wrap: anywhere;
+}
+
+.strona__tresc {
+  margin-top: 24px;
+  font-size: 15px;
+  line-height: 1.78;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.strona--pusta {
+  color: #5c646e;
+  font-style: italic;
+}
+
+.strona__numer {
+  font-size: 11px;
+  color: var(--tekst-wyciszony);
+}
+
+/* --- Ekran źródeł --------------------------------------------------- */
+
+.ekran-zrodel {
+  flex: 1 1 auto;
+  padding: 48px 32px 56px;
+  display: flex;
+  justify-content: center;
+}
+
+.ekran-zrodel__kolumna {
+  width: 100%;
+  max-width: 980px;
+}
+
+.naglowek-strony {
+  margin: 0 0 6px;
+  font-family: var(--font-tresci);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+}
+
+.wprowadzenie {
+  margin: 0 0 36px;
+  font-size: 13px;
+  color: var(--tekst-drugorzedny);
+  line-height: 1.6;
+  max-width: 52ch;
+}
+
+.dodawanie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  border: 1px dashed var(--obramowanie);
+  margin-bottom: 40px;
+}
+
+.dodawanie--upuszczanie {
+  border-color: var(--akcent);
+  background: var(--tlo-kolumny);
+}
+
+.dodawanie__pole {
+  flex: 1 1 320px;
+  min-width: 0;
+  padding: 26px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+}
+
+.dodawanie__pole + .dodawanie__pole {
+  border-left: 1px dashed var(--obramowanie);
+}
+
+.dodawanie__tytul {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pole-liniowe {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--tekst-glowny);
+  padding-bottom: 5px;
+}
+
+.pole-liniowe__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  border: none;
+  background: transparent;
+  color: var(--tekst-glowny);
+  font-family: var(--font-interfejsu);
+  font-size: 13px;
+}
+
+.pole-liniowe__input::placeholder {
+  color: var(--tekst-wyciszony-na-kolumnie);
+}
+
+.pole-liniowe__input:focus {
+  outline: none;
+}
+
+.przycisk-tekstowy {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  color: var(--akcent);
+  font-family: var(--font-interfejsu);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.przycisk-tekstowy:disabled {
+  color: var(--tekst-wyciszony-na-kolumnie);
+  cursor: default;
+}
+
+.lista-naglowek {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--tekst-glowny);
+}
+
+.zrodlo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--linia-wlosowa);
+}
+
+.zrodlo__opis {
+  flex: 999 1 280px;
+  min-width: 0;
+}
+
+.zrodlo__nazwa {
+  font-family: var(--font-tresci);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.zrodlo__meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--tekst-drugorzedny);
+  overflow-wrap: anywhere;
+}
+
+.zrodlo__fragmenty {
+  flex: 0 0 90px;
+  font-size: 13px;
+}
+
+.stopka-informacyjna {
+  margin: 28px 0 0;
+  font-size: 11px;
+  color: var(--tekst-drugorzedny);
+  line-height: 1.7;
+}
+
+.kod {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+/* --- Poniżej 900 px: kolumny jedna pod drugą, dokument pierwszy ----- */
+/*
+ * SPEC sekcja 9: „Poniżej 900 px szerokości okna kolumny układają się
+ * jedna pod drugą, dokument jako pierwszy." W kodzie HTML lewa kolumna
+ * jest pierwsza (to ona jest główną treścią dla czytnika ekranu), więc
+ * kolejność wizualną odwracamy właściwością order.
+ */
+@media (max-width: 899px) {
+  .czytnik__tresc {
+    flex-direction: column;
+  }
+
+  .kolumna-dokumentu {
+    order: -1;
+    padding: 20px 16px 28px;
+  }
+
+  .kolumna-odpowiedzi {
+    flex: 1 1 auto;
+    border-right: none;
+    border-top: 1px solid var(--obramowanie);
+  }
+
+  .rozmowa {
+    padding: 28px 20px 20px;
+  }
+
+  .pole-pytania {
+    padding: 16px 20px 24px;
+  }
+
+  .strona {
+    padding: 32px 24px;
+  }
+
+  .ekran-zrodel {
+    padding: 32px 20px 40px;
+  }
+
+  .dodawanie__pole + .dodawanie__pole {
+    border-left: none;
+    border-top: 1px dashed var(--obramowanie);
+  }
+}
