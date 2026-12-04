@@ -285,6 +285,128 @@ def test_blad_modelu_zwraca_400(
     assert "OpenAI" in odpowiedz.json()["detail"]
 
 
+# --- Panel diagnostyczny (Etap 6) ------------------------------------------
+
+
+def test_odpowiedz_zawiera_wszystkie_pobrane_fragmenty(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Panel dostaje każdy pobrany fragment, nie tylko zacytowane."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Marża operacyjna wyniosła 11,5 procent. [1]")
+
+    dane = client.post("/chat", json={"question": "marża operacyjna"}).json()
+
+    assert len(dane["sources"]) == 1
+    assert len(dane["fragments"]) == 4
+    assert [fragment["position"] for fragment in dane["fragments"]] == [1, 2, 3, 4]
+    assert [fragment["cited"] for fragment in dane["fragments"]] == [
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
+def test_pobrane_fragmenty_ida_od_najbardziej_podobnego(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Kolejność w panelu to kolejność podobieństwa, malejąco."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Odpowiedź bez przypisów.")
+
+    dane = client.post("/chat", json={"question": "dług netto"}).json()
+
+    podobienstwa = [fragment["similarity"] for fragment in dane["fragments"]]
+    assert podobienstwa == sorted(podobienstwa, reverse=True)
+    assert all(fragment["cited"] is False for fragment in dane["fragments"])
+
+
+def test_pobrany_fragment_niesie_tresc_i_polozenie(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Fragment w panelu da się pokazać i wskazać w dokumencie."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Zysk netto wyniósł 112,4 mln zl. [1]")
+
+    dane = client.post("/chat", json={"question": "zysk netto"}).json()
+    fragment = dane["fragments"][0]
+
+    assert fragment["text"]
+    assert fragment["name"] == "sprawozdanie_2025.pdf"
+    assert fragment["page_number"] in (1, 2)
+    assert fragment["end_char"] > fragment["start_char"]
+    assert fragment["end_char"] - fragment["start_char"] == len(fragment["text"])
+
+
+def test_przypis_niesie_przesuniecia_do_podswietlenia(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Czytnik dostaje z przypisem zakres znaków do podświetlenia."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Marża operacyjna wyniosła 11,5 procent. [1]")
+
+    dane = client.post("/chat", json={"question": "marża operacyjna"}).json()
+    przypis = dane["sources"][0]
+
+    assert przypis["number"] == 1
+    assert przypis["end_char"] > przypis["start_char"]
+
+
+def test_przypis_i_fragment_opisuja_to_samo_miejsce(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Przypis n i fragment na pozycji n wskazują ten sam kawałek strony."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Zdanie o przychodach. [2]")
+
+    dane = client.post("/chat", json={"question": "przychody"}).json()
+    przypis = dane["sources"][0]
+    fragment = dane["fragments"][przypis["number"] - 1]
+
+    assert fragment["position"] == przypis["number"]
+    assert fragment["cited"] is True
+    assert fragment["source_id"] == przypis["source_id"]
+    assert fragment["page_number"] == przypis["page_number"]
+    assert fragment["start_char"] == przypis["start_char"]
+    assert fragment["end_char"] == przypis["end_char"]
+
+
+def test_tresc_fragmentu_zgadza_sie_ze_strona_dokumentu(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Zakres z przypisu wycina z dokumentu dokładnie treść fragmentu.
+
+    To jest warunek działania podświetlenia: czytnik bierze tekst
+    strony z `GET /sources/{id}/document` i wycina z niego kawałek po
+    przesunięciach z przypisu.
+    """
+    zrodlo = _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Zdanie o zadłużeniu. [1]")
+
+    dane = client.post("/chat", json={"question": "dług netto"}).json()
+    fragment = dane["fragments"][0]
+    dokument = client.get(f"/sources/{zrodlo['id']}/document").json()
+    strona = next(
+        s for s in dokument["pages"] if s["page_number"] == fragment["page_number"]
+    )
+
+    wyciety = strona["text"][fragment["start_char"] : fragment["end_char"]]
+    assert wyciety == fragment["text"]
+
+
+def test_puste_wyszukiwanie_daje_pusty_panel(
+    baza_bez_api, model_odpowiadajacy
+) -> None:
+    """Bez źródeł nie ma czego pokazać w panelu."""
+    model_odpowiadajacy("nieważne")
+
+    dane = client.post("/chat", json={"question": "cokolwiek"}).json()
+
+    assert dane["fragments"] == []
+    assert dane["sources"] == []
+
+
 # --- Dokumentacja ----------------------------------------------------------
 
 

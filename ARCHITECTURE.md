@@ -33,14 +33,16 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-5 ukończone)
+## Stan obecny (Etapy 1-6 ukończone)
 
 Cały przepływ działa od końca do końca i ma twarz: pod `/` stoi
 czytnik, pod `/zrodla` ekran dodawania i listy źródeł. Pytanie zadane
 w lewej kolumnie wraca z odpowiedzią opartą wyłącznie na źródłach
-i z przypisami, a prawa kolumna pokazuje treść wybranego dokumentu.
-Kliknięcie przypisu nie przewija jeszcze dokumentu do akapitu —
-to Etap 6.
+i z przypisami. Kliknięcie przypisu otwiera właściwą stronę
+dokumentu, podświetla cytowany fragment i przewija do niego prawą
+kolumnę, a zwijany panel pod odpowiedzią pokazuje wszystkie pobrane
+fragmenty z wynikami podobieństwa — także te, których model nie
+użył. Brakuje weryfikacji zdań (Etap 7) i ewaluacji (Etap 8).
 
 ### Moduły
 
@@ -58,7 +60,7 @@ to Etap 6.
 | `app/openai_client.py` | Jedna fabryka klienta OpenAI dla obu modeli |
 | `app/static/index.html` | Czytnik: pasek, kolumna odpowiedzi, kolumna dokumentu |
 | `app/static/zrodla.html` | Ekran źródeł: dodawanie plików i adresów, lista |
-| `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, nawigacja stron |
+| `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, podświetlenia, panel |
 | `app/static/zrodla.js` | Logika ekranu źródeł: dodawanie i usuwanie |
 | `app/static/styl.css` | Wariant „Atrament" ze SPEC sekcja 9, jeden arkusz |
 
@@ -529,6 +531,84 @@ osobno, w przeglądarce, na uruchomionej aplikacji:
 | usunięcie źródła z listy | potwierdzenie, lista pusta, licznik fragmentów znika |
 | okno 880 px | kolumny układają się jedna pod drugą, dokument na górze |
 
+### Przypisy i panel diagnostyczny (Etap 6)
+
+#### Przypis jest przyciskiem
+
+Numer w nawiasie kwadratowym zamienia się nie w ozdobny indeks górny,
+tylko w `<button>` wewnątrz `<sup>`. Kliknięcie otwiera właściwy
+dokument — w razie potrzeby przełączając wybór w pasku — ustawia
+właściwą stronę, podświetla fragment i przewija do niego kolumnę.
+Przycisk, a nie `<span>` z nasłuchiwaczem, bo wtedy obsługa klawiaturą
+i czytnikiem ekranu działa sama.
+
+Numer przypisu to zarazem pozycja fragmentu w prompcie, więc przypis
+`n` i wiersz panelu na pozycji `n` opisują ten sam kawałek tekstu.
+Dzięki temu stan „co jest teraz wskazane" to jedna liczba, a nie para
+identyfikatorów; zaznaczenie w trzech miejscach naraz (numer w tekście,
+pozycja listy przypisów, wiersz panelu) sprowadza się do porównania
+`data-pozycja`.
+
+#### Co dokładnie jest podświetlane
+
+SPEC mówi o podświetleniu akapitu. Podświetlamy dokładny zakres
+`start_char`–`end_char` tego fragmentu, który trafił do modelu, bo to
+on jest jednostką cytowania — a chunker tnie na granicach zdań
+i akapitów, więc w praktyce pokrywa się to z akapitem albo dwoma.
+Podświetlanie „akapitu" liczonego od pustej linii dałoby wynik gorszy:
+w dokumentach bez pustych linii akapitem jest cała strona.
+
+Przesunięcia są przycinane do długości strony. Strona jest odtwarzana
+z fragmentów (Etap 5), a nie przechowywana osobno, więc jej długość
+może być o kilka brzegowych znaków mniejsza niż oryginał.
+
+#### Panel pokazuje też to, czego model nie użył
+
+`POST /chat` zwraca dwie listy. `sources` to przypisy — tylko to, na
+co model się powołał. `fragments` to komplet pobranych fragmentów
+w kolejności podobieństwa, każdy z treścią, położeniem, wynikiem
+i znacznikiem `cited`. Panel stoi na tej drugiej liście, bo kryterium
+etapu wymaga pokazania także fragmentów odrzuconych — inaczej nie
+widać, czy model pominął coś istotnego, czy po prostu nic takiego nie
+zostało pobrane.
+
+Panel jest zwinięty domyślnie (`<details>`): to narzędzie do
+diagnozy, nie treść odpowiedzi. Wiersze są klikalne tak samo jak
+przypisy, również te nieużyte — pozwala to sprawdzić, co właściwie
+było w pobranym fragmencie.
+
+#### Kolumny przewijają się osobno
+
+Przewijanie do podświetlenia wymusiło poprawkę układu z Etapu 5.
+Wcześniej `.czytnik__tresc` miało `flex-wrap: wrap`; w wielowierszowym
+kontenerze flex wysokość wiersza bierze się z treści, więc kolumny
+rosły poza okno, a `scrollIntoView` przewijało całą powłokę razem
+z paskiem i polem pytania. Teraz powłoka ma wysokość okna, nie zawija
+kolumn, a przewijają się tylko `.rozmowa` i `.kolumna-dokumentu`.
+Poniżej 900 px wracamy do przewijania całej strony — dwa niezależne
+obszary przewijania w jednej kolumnie bardziej przeszkadzają, niż
+pomagają.
+
+#### Łącznik wyrazów przy numerze przypisu
+
+`<button>` jest w wierszu elementem atomowym, więc przeglądarka wolno
+łamie wiersz tuż przed nim albo za nim — kropka po przypisie potrafiła
+wylądować sama na nowej linii. `display: inline` tego nie naprawia,
+bo przyciski i tak liczą się jak `inline-block`. Numer jest więc
+oklejony z obu stron znakiem U+2060 (word joiner), który nie zajmuje
+miejsca, a odbiera możliwość złamania.
+
+#### Co sprawdzono w przeglądarce
+
+| Co | Wynik |
+| --- | --- |
+| kliknięcie przypisu w tekście odpowiedzi | dokument przewinięty o 228 px, fragment podświetlony, pasek i pole pytania zostają na miejscu |
+| kliknięcie wiersza panelu z innego dokumentu | przełączenie źródła w pasku, przejście na s. 2, podświetlenie fragmentu |
+| kliknięcie fragmentu oznaczonego „nieużyty" | działa tak samo jak przypis |
+| panel po pytaniu przy dwóch źródłach | „5 z 10 fragmentów · 0.38 / 0.28 / 0.28 / 0.26 / 0.25", zacytowane oznaczone krechą |
+| dwa przypisy obok siebie | `[1][2]` rysuje się jako `1,2`, bez złamania wiersza |
+| okno 880 px | kliknięcie przypisu przewija stronę do podświetlenia, układ zostaje jednokolumnowy |
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
@@ -563,7 +643,8 @@ osobno, w przeglądarce, na uruchomionej aplikacji:
   ten przypadek rozpoznać i policzyć.
 - **Lista źródeł zawiera tylko zacytowane fragmenty.** Gdy model nie
   wstawił przypisu, lista jest pusta — zamiast udawać, że zacytował
-  wszystko, co pobrano z bazy.
+  wszystko, co pobrano z bazy. Komplet pobranych fragmentów jest
+  osobno, w polu `fragments`, i to z niego korzysta panel z Etapu 6.
 - **Brak parametru temperature.** Nie z wyboru: `gpt-6.2-sol`
   odrzuca `temperature=0`. Konsekwencja — odpowiedzi nie są w pełni
   powtarzalne — jest zapisana w IDEAS.md jako sprawa do rozwiązania
@@ -578,3 +659,11 @@ osobno, w przeglądarce, na uruchomionej aplikacji:
 - **Żadnego `innerHTML` w kodzie strony.** Odpowiedź i treść
   dokumentu pochodzą z niezaufanych źródeł, więc trafiają na stronę
   wyłącznie jako węzły tekstowe.
+- **Numer przypisu to zarazem pozycja fragmentu w prompcie.** Jedna
+  liczba zamiast pary identyfikatorów: przypis, pozycja listy
+  i wiersz panelu zaznaczają się porównaniem `data-pozycja`. Koszt:
+  numeracja przypisów nie zaczyna się od 1, gdy model zacytował tylko
+  dalszy fragment — ale numer w tekście musi się zgadzać z listą.
+- **Podświetlamy fragment, nie akapit liczony od pustej linii.**
+  Fragment jest jednostką cytowania i to on trafił do modelu;
+  w dokumentach bez pustych linii „akapitem" byłaby cała strona.

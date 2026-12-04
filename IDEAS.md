@@ -112,3 +112,17 @@ do kodu w trakcie realizacji etapów.
   Układ stoi na zmiennych CSS, więc druga paleta kosztowałaby jeden
   blok `:root` i przełącznik — ale wygląd jest wymaganiem, więc to
   decyzja autora, nie implementacji.
+- **Podświetlanie wielu fragmentów naraz.** Dziś wskazany jest jeden
+  fragment. Gdy odpowiedź powołuje się na trzy miejsca tej samej
+  strony, warto byłoby pokazać wszystkie przygaszone, a wybrany
+  mocniej — widać by było, jak bardzo odpowiedź rozsypuje się po
+  dokumencie.
+- **Próg podobieństwa widoczny w panelu.** Panel pokazuje wyniki, ale
+  nie mówi, który z nich jest już za słaby. Linia odcięcia albo
+  wyszarzenie wyników poniżej progu byłoby czytelne od razu — wiąże
+  się z pomysłem na odcinanie fragmentów przed wysłaniem do modelu.
+- **Kopiowanie fragmentu z panelu.** Przy pracy nad promptem wygodnie
+  byłoby wziąć treść fragmentu do schowka jednym kliknięciem.
+- **Trwały odnośnik do miejsca w dokumencie.** Adres postaci
+  `/?zrodlo=...&strona=3&od=120&do=900` pozwalałby wysłać komuś link
+  prosto do podświetlonego fragmentu.

@@ -197,22 +197,32 @@ a:hover {
 
 /* --- Układ dwukolumnowy --------------------------------------------- */
 
+/* Powłoka na pełną wysokość okna: pasek i pole pytania stoją, a
+ * przewijają się same kolumny. Dzięki temu po kliknięciu przypisu
+ * dokument może przewinąć się do podświetlenia, a nawigacja po
+ * stronach zostaje na widoku (SPEC sekcja 9). */
 .czytnik {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .czytnik__tresc {
   flex: 1 1 auto;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
+  /* Bez zawijania: w wielowierszowym kontenerze flex wysokość wiersza
+   * bierze się z treści, więc kolumny rosłyby poza okno i nie dałoby
+   * się ich przewijać osobno. Układ w pionie robi @media niżej. */
+  flex-wrap: nowrap;
   align-items: stretch;
 }
 
 .kolumna-odpowiedzi {
   flex: 0 1 var(--szerokosc-kolumny);
   min-width: 340px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--tlo-kolumny);
@@ -224,6 +234,8 @@ a:hover {
    * szerokości, a lewa trzymała się swoich 440 px. */
   flex: 999 1 560px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   background: var(--tlo-dokumentu);
   padding: 28px 28px 40px;
   display: flex;
@@ -236,6 +248,8 @@ a:hover {
 
 .rozmowa {
   flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   padding: 36px 32px 24px;
   min-width: 0;
 }
@@ -278,6 +292,32 @@ a:hover {
   margin-left: 1px;
 }
 
+/* Przypis jest przyciskiem, nie dekoracją: otwiera właściwą stronę
+ * i podświetla fragment (SPEC sekcja 5, Etap 6). Wygląda jak numer,
+ * ale zachowuje się jak element sterujący — stąd button, nie span. */
+.przypis-odnosnik {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0 1px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.przypis-odnosnik:hover,
+.przypis-odnosnik:focus-visible {
+  color: var(--tekst-glowny);
+  background: rgba(143, 181, 230, 0.16);
+  border-radius: 2px;
+}
+
+.przypis-odnosnik--wybrany {
+  color: var(--tekst-glowny);
+  background: rgba(143, 181, 230, 0.22);
+  border-radius: 2px;
+}
+
 
 /* Odpowiedź „brak informacji w źródłach" wyróżniona wyciszeniem,
  * nie kolorową plakietką (SPEC sekcja 9 zabrania plakietek). */
@@ -305,6 +345,24 @@ a:hover {
   display: flex;
   gap: 10px;
   align-items: baseline;
+  width: 100%;
+  padding: 4px 6px;
+  margin-left: -6px;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.przypis:hover,
+.przypis:focus-visible {
+  background: rgba(143, 181, 230, 0.1);
+}
+
+.przypis--wybrany {
+  background: rgba(143, 181, 230, 0.14);
 }
 
 .przypis__numer {
@@ -321,6 +379,137 @@ a:hover {
   line-height: 1.5;
   color: var(--tekst-drugorzedny);
   overflow-wrap: anywhere;
+}
+
+/* Panel diagnostyczny: wszystkie pobrane fragmenty wraz z wynikami
+ * podobieństwa, także te, których model nie zacytował (SPEC sekcja 5,
+ * Etap 6). Domyślnie zwinięty, bo to narzędzie, nie treść. */
+.panel {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--linia-wlosowa);
+}
+
+.panel__podsumowanie {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tekst-wyciszony-na-kolumnie);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.panel__podsumowanie::-webkit-details-marker {
+  display: none;
+}
+
+/* Trójkąt rysujemy sami, żeby obracał się razem z panelem. */
+.panel__podsumowanie::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 4px solid currentColor;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  transition: transform 0.15s;
+}
+
+.panel[open] .panel__podsumowanie::before {
+  transform: rotate(90deg);
+}
+
+.panel__podsumowanie:hover,
+.panel__podsumowanie:focus-visible {
+  color: var(--tekst-glowny);
+}
+
+.panel__liczby {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--tekst-wyciszony-na-kolumnie);
+}
+
+.panel__lista {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fragment {
+  display: block;
+  width: 100%;
+  padding: 8px 8px 9px;
+  margin-left: -8px;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0 3px 3px 0;
+  cursor: pointer;
+}
+
+.fragment:hover,
+.fragment:focus-visible {
+  background: rgba(143, 181, 230, 0.08);
+}
+
+/* Fragment zacytowany dostaje tę samą żółtą krechę co podświetlenie
+ * w dokumencie — żeby oko łączyło panel z tekstem strony. */
+.fragment--cytowany {
+  border-left-color: var(--pasek-podswietlenia);
+}
+
+.fragment--wybrany {
+  background: rgba(143, 181, 230, 0.12);
+}
+
+.fragment__naglowek {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--tekst-wyciszony-na-kolumnie);
+}
+
+.fragment__wynik {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--tekst-drugorzedny);
+}
+
+.fragment__zrodlo {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fragment__stan {
+  flex: 0 0 auto;
+}
+
+.fragment__tekst {
+  margin-top: 5px;
+  font-family: var(--font-tresci);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--tekst-drugorzedny);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fragment--wybrany .fragment__tekst,
+.fragment:hover .fragment__tekst {
+  -webkit-line-clamp: 12;
 }
 
 .podpowiedz {
@@ -453,6 +642,17 @@ a:hover {
 .strona--pusta {
   color: #5c646e;
   font-style: italic;
+}
+
+/* Podświetlenie fragmentu wskazanego przypisem. Kolory z tabeli ze
+ * SPEC sekcja 9; krecha po lewej odróżnia je od zwykłego zaznaczenia. */
+.podswietlenie {
+  background: var(--podswietlenie);
+  box-shadow: inset 3px 0 0 var(--pasek-podswietlenia);
+  color: var(--tekst-dokumentu);
+  padding: 1px 0 1px 10px;
+  margin-left: -10px;
+  scroll-margin: 120px;
 }
 
 .strona__numer {
@@ -628,8 +828,22 @@ a:hover {
  * kolejność wizualną odwracamy właściwością order.
  */
 @media (max-width: 899px) {
+  /* W jednej kolumnie dwa niezależne obszary przewijania bardziej
+     przeszkadzają, niż pomagają — przewija się cała strona. */
+  .czytnik {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
   .czytnik__tresc {
     flex-direction: column;
+    flex-wrap: wrap;
+  }
+
+  .kolumna-dokumentu,
+  .rozmowa {
+    overflow-y: visible;
   }
 
   .kolumna-dokumentu {

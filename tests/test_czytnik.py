@@ -212,6 +212,25 @@ def test_identyfikatory_z_html_sa_uzywane_w_skryptach() -> None:
         assert w_skrypcie <= w_html, (nazwa_js, sorted(w_skrypcie - w_html))
 
 
+def _klasy_ze_skryptu(skrypt: str) -> set[str]:
+    """Zbiera nazwy klas CSS, które skrypt nadaje elementom.
+
+    Łapie oba sposoby: `classList.add("x")` i `className = "x y"`,
+    także w wyrażeniu warunkowym.
+
+    Args:
+        skrypt: Treść pliku JavaScript.
+
+    Returns:
+        Zbiór nazw klas bez kropki.
+    """
+    klasy: set[str] = set(re.findall(r'classList\.\w+\("([a-z0-9_-]+)"', skrypt))
+    for przypisanie in re.findall(r"className\s*=\s*([^;]+);", skrypt):
+        for napis in re.findall(r'"([a-z0-9_ -]+)"', przypisanie):
+            klasy.update(napis.split())
+    return klasy
+
+
 def test_klasy_ze_skryptow_sa_zdefiniowane_w_arkuszu() -> None:
     """Klasy dokładane z JavaScriptu mają swoje reguły w styl.css."""
     katalog = __import__("app.main", fromlist=["KATALOG_STATIC"]).KATALOG_STATIC
@@ -219,7 +238,8 @@ def test_klasy_ze_skryptow_sa_zdefiniowane_w_arkuszu() -> None:
 
     for nazwa_js in ("czytnik.js", "zrodla.js"):
         skrypt = (katalog / nazwa_js).read_text(encoding="utf-8")
-        klasy = set(re.findall(r'classList\.\w+\("([a-z0-9_-]+)"', skrypt))
+        klasy = _klasy_ze_skryptu(skrypt)
 
+        assert len(klasy) > 5, (nazwa_js, klasy)
         for klasa in klasy:
             assert f".{klasa}" in arkusz, (nazwa_js, klasa)

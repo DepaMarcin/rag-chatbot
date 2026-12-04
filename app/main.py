@@ -124,8 +124,48 @@ class CitedSource(BaseModel):
         default=None,
         description="Numer strony PDF; pusty dla stron internetowych",
     )
+    start_char: int = Field(
+        description="Pozycja początku fragmentu w tekście strony"
+    )
+    end_char: int = Field(
+        description="Pozycja końca fragmentu w tekście strony"
+    )
     similarity: float = Field(
         description="Podobieństwo fragmentu do pytania; większe to bliższe"
+    )
+
+
+class RetrievedFragment(BaseModel):
+    """Fragment pobrany z bazy — także taki, którego model nie zacytował.
+
+    Materiał dla panelu diagnostycznego ze SPEC sekcja 5, Etap 6:
+    panel pokazuje wszystkie pobrane fragmenty wraz z podobieństwem,
+    żeby było widać, co model dostał, a czego nie użył.
+    """
+
+    position: int = Field(
+        description="Pozycja fragmentu w prompcie, liczona od 1"
+    )
+    source_id: str = Field(description="Identyfikator źródła")
+    type: str = Field(description="Rodzaj źródła: pdf albo url")
+    name: str = Field(description="Nazwa pliku albo tytuł strony")
+    location: str = Field(description="Nazwa pliku albo adres URL")
+    page_number: int | None = Field(
+        default=None,
+        description="Numer strony PDF; pusty dla stron internetowych",
+    )
+    start_char: int = Field(
+        description="Pozycja początku fragmentu w tekście strony"
+    )
+    end_char: int = Field(
+        description="Pozycja końca fragmentu w tekście strony"
+    )
+    similarity: float = Field(
+        description="Podobieństwo fragmentu do pytania; większe to bliższe"
+    )
+    text: str = Field(description="Treść fragmentu przekazana modelowi")
+    cited: bool = Field(
+        description="True, gdy model powołał się na ten fragment"
     )
 
 
@@ -143,6 +183,11 @@ class ChatResponse(BaseModel):
     )
     sources: list[CitedSource] = Field(
         description="Źródła, które model faktycznie zacytował"
+    )
+    fragments: list[RetrievedFragment] = Field(
+        description=(
+            "Wszystkie fragmenty pobrane z bazy, w kolejności podobieństwa"
+        )
     )
     model: str = Field(description="Nazwa użytego modelu językowego")
 
@@ -162,6 +207,61 @@ def _na_odpowiedz(zrodlo: vector_store.Source) -> SourceResponse:
         name=zrodlo.name,
         location=zrodlo.location,
         chunk_count=zrodlo.chunk_count,
+    )
+
+
+def _na_przypis(numer: int, wynik: vector_store.SearchResult) -> CitedSource:
+    """Zamienia wynik wyszukiwania w przypis o podanym numerze.
+
+    Przesunięcia znakowe idą razem z przypisem, bo bez nich czytnik nie
+    wie, który kawałek strony podświetlić po kliknięciu (SPEC sekcja 5,
+    Etap 6).
+
+    Args:
+        numer: Numer przypisu, którego model użył w odpowiedzi.
+        wynik: Fragment, do którego ten numer się odnosi.
+
+    Returns:
+        Model przypisu gotowy do serializacji.
+    """
+    return CitedSource(
+        number=numer,
+        source_id=wynik.source_id,
+        type=wynik.source_type,
+        name=wynik.source_name,
+        location=wynik.location,
+        page_number=wynik.page_number,
+        start_char=wynik.start_char,
+        end_char=wynik.end_char,
+        similarity=wynik.similarity,
+    )
+
+
+def _na_pobrany_fragment(
+    pozycja: int, wynik: vector_store.SearchResult, cytowany: bool
+) -> RetrievedFragment:
+    """Opisuje pobrany fragment na potrzeby panelu diagnostycznego.
+
+    Args:
+        pozycja: Numer fragmentu w prompcie, liczony od 1.
+        wynik: Fragment zwrócony przez wyszukiwanie.
+        cytowany: Czy model powołał się na ten fragment.
+
+    Returns:
+        Model fragmentu gotowy do serializacji.
+    """
+    return RetrievedFragment(
+        position=pozycja,
+        source_id=wynik.source_id,
+        type=wynik.source_type,
+        name=wynik.source_name,
+        location=wynik.location,
+        page_number=wynik.page_number,
+        start_char=wynik.start_char,
+        end_char=wynik.end_char,
+        similarity=wynik.similarity,
+        text=wynik.text,
+        cited=cytowany,
     )
 
 
@@ -398,16 +498,17 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
     by odpowiadał wyłącznie na ich podstawie, a na koniec zebranie
     źródeł, które model zacytował.
 
-    Lista źródeł zawiera tylko te, na które model faktycznie się
-    powołał, a nie wszystko, co pobrano z bazy. Pełny zestaw pobranych
-    fragmentów wraz z wynikami podobieństwa pokaże panel diagnostyczny
-    z Etapu 6.
+    Odpowiedź niesie dwie listy. `sources` to tylko te fragmenty, na
+    które model faktycznie się powołał — z nich powstają przypisy.
+    `fragments` to wszystko, co pobrano z bazy, razem z podobieństwem
+    i treścią, także fragmenty pominięte przez model; na tym stoi panel
+    diagnostyczny ze SPEC sekcja 5, Etap 6.
 
     Args:
         zadanie: Żądanie z pytaniem użytkownika.
 
     Returns:
-        Odpowiedź, znacznik braku wiedzy i lista zacytowanych źródeł.
+        Odpowiedź, znacznik braku wiedzy, przypisy i pobrane fragmenty.
 
     Raises:
         HTTPException: 400, gdy pytanie jest puste, brakuje klucza API
@@ -424,16 +525,15 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
     # Numery przypisów odnoszą się do pozycji fragmentu w prompcie,
     # liczonej od 1 — dlatego odejmujemy jedynkę przy indeksowaniu.
     zacytowane = [
-        CitedSource(
-            number=numer,
-            source_id=fragmenty[numer - 1].source_id,
-            type=fragmenty[numer - 1].source_type,
-            name=fragmenty[numer - 1].source_name,
-            location=fragmenty[numer - 1].location,
-            page_number=fragmenty[numer - 1].page_number,
-            similarity=fragmenty[numer - 1].similarity,
-        )
+        _na_przypis(numer, fragmenty[numer - 1])
         for numer in odpowiedz.cited_fragments
+    ]
+    numery_zacytowanych = set(odpowiedz.cited_fragments)
+    pobrane = [
+        _na_pobrany_fragment(
+            pozycja, wynik, cytowany=pozycja in numery_zacytowanych
+        )
+        for pozycja, wynik in enumerate(fragmenty, start=1)
     ]
 
     return ChatResponse(
@@ -441,6 +541,7 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
         answer=odpowiedz.text,
         has_answer=odpowiedz.has_answer,
         sources=zacytowane,
+        fragments=pobrane,
         model=odpowiedz.model,
     )
 
