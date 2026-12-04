@@ -9,6 +9,12 @@ pydantic-settings==2.13.0
 pypdf==7.2.0
 trafilatura==2.4.0
 
+# --- Etap 3: embeddingi i baza wektorowa ---
+chromadb==1.5.9
+openai==3.63.0
+tiktoken==0.14.0
+python-multipart==0.0.34
+
 # --- Narzędzia deweloperskie ---
 pytest==9.0.1
 httpx==0.29.0

@@ -33,23 +33,24 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-2 ukończone)
+## Stan obecny (Etapy 1-3 ukończone)
 
-Dokument da się zamienić na fragmenty gotowe do zaindeksowania —
-kroki 1 i 2 przepływu działają. Nie ma jeszcze embeddingów, bazy
-wektorowej ani modelu językowego, więc fragmenty nigdzie nie trafiają;
-powstają w pamięci i są sprawdzane testami.
+Kroki 1-6 przepływu działają: źródło da się dodać przez API, trafia
+do bazy wektorowej z metadanymi cytowania, a pytanie wyciąga z niej
+najbardziej podobne fragmenty. Brakuje modelu językowego — nikt
+jeszcze nie składa z tych fragmentów odpowiedzi (Etap 4).
 
 ### Moduły
 
 | Plik | Odpowiedzialność |
 | --- | --- |
-| `app/main.py` | Obiekt aplikacji FastAPI i endpoint `GET /health` |
+| `app/main.py` | Obiekt FastAPI, `GET /health` i endpointy `/sources` |
 | `app/config.py` | Ustawienia z `.env` przez pydantic-settings, cache przez `get_settings()` |
 | `app/ingestion/pdf_loader.py` | PDF → lista stron z tekstem, numeracja od 1 |
 | `app/ingestion/web_loader.py` | URL → oczyszczona treść artykułu z tytułem |
 | `app/ingestion/chunker.py` | Tekst → fragmenty ok. 800 znaków z zakładką 100 |
-| `app/retrieval/` | Pusty pakiet — embeddingi i ChromaDB (Etap 3) |
+| `app/retrieval/embeddings.py` | Tekst → wektor przez API OpenAI, z limitem tokenów |
+| `app/retrieval/vector_store.py` | ChromaDB: zapis źródeł, lista, usuwanie, wyszukiwanie |
 | `app/generation/` | Pusty pakiet — prompty i model językowy (Etap 4) |
 | `app/static/` | Pusty katalog — frontend HTML/JS (Etap 5) |
 
@@ -176,6 +177,136 @@ HTML.
 Testy nie sięgają do sieci: `httpx.get` jest podmieniany. Poprawność
 wobec prawdziwego serwera sprawdzono osobno, ręcznie.
 
+### Embeddingi i baza wektorowa (Etap 3)
+
+Tu kończy się przygotowanie danych i zaczyna wyszukiwanie. Dwa moduły:
+jeden rozmawia z API OpenAI, drugi z ChromaDB.
+
+#### Czym jest embedding
+
+Embedding to lista liczb opisująca znaczenie tekstu — dla
+`text-embedding-3-small` jest ich 1536. Teksty o podobnym sensie mają
+wektory skierowane w podobną stronę, więc szukanie odpowiedzi sprowadza
+się do szukania najbliższych wektorów, a nie do dopasowywania słów.
+
+Różnica jest widoczna. Przy pytaniu „jakie są główne ryzyka walutowe?"
+baza zwraca fragment o wrażliwości na kurs euro, choć słowo „walutowe"
+nie występuje w dokumencie ani razu. Wyszukiwanie słowne nie znalazłoby
+niczego.
+
+#### Limit tokenów
+
+SPEC ustala limit 8192 tokenów na żądanie. `embeddings.py` liczy tokeny
+lokalnie, tokenizerem `cl100k_base` z biblioteki tiktoken, i grupuje
+fragmenty w żądania mieszczące się w limicie. Liczymy dokładnie, a nie
+szacujemy z długości tekstu, bo przekroczenie limitu kończy się błędem
+z API, a nie łagodnym obcięciem.
+
+Fragment po 800 znaków to około 200-250 tokenów, więc w jedno żądanie
+wchodzi ich kilkadziesiąt. Drugie ograniczenie, 2048 tekstów na żądanie,
+pochodzi od API.
+
+Tekst, który sam przekracza limit, jest odrzucany z komunikatem — żadne
+grupowanie tu nie pomoże, trzeba podzielić sam tekst.
+
+#### Kolejność wyników
+
+`embed_texts` sortuje odpowiedź po polu `index`, bo API nie gwarantuje
+kolejności. To nie ostrożność na zapas: gdyby kolejność się rozjechała,
+fragmenty dostałyby cudze embeddingi i wyszukiwanie zwracałoby bzdury
+**bez żadnego błędu**. Ten rodzaj usterki jest najgorszy, bo wygląda jak
+działający system. Dlatego `add_source` dodatkowo sprawdza, czy liczba
+wektorów zgadza się z liczbą fragmentów, i przerywa zapis, gdy nie.
+
+#### Co trafia do bazy
+
+ChromaDB trzyma obok siebie trzy rzeczy: wektor, tekst fragmentu
+i metadane. Metadane wracają razem z wynikiem wyszukiwania, i to one
+umożliwiają cytowanie:
+
+| Pole | Skąd | Do czego
+| --- | --- | --- |
+| `source_id` | nadane przy dodaniu (UUID) | usuwanie źródła, grupowanie |
+| `source_type` | `pdf` albo `url` | wybór sposobu cytowania |
+| `source_name` | nazwa pliku albo tytuł strony | podpis pod odpowiedzią |
+| `location` | nazwa pliku albo adres | odnośnik do źródła |
+| `page_number` | z `pdf_loader` | „s. 48 / 112" w czytniku |
+| `start_char`, `end_char` | z `chunker` | podświetlenie akapitu (Etap 6) |
+| `chunk_index` | z `chunker` | kolejność w dokumencie |
+
+ChromaDB nie przyjmuje `None` w metadanych, więc dla stron
+internetowych klucz `page_number` jest **pomijany**, a nie zapisywany
+jako wartość zastępcza. Odczyt zamienia jego brak na `None`.
+
+Niezmiennik z Etapu 2 przeżywa podróż przez bazę: tekst fragmentu
+wyjętego z ChromaDB nadal odpowiada wycinkowi `[start_char:end_char]`
+tekstu strony. Pilnuje tego osobny test, bo na tym oprze się
+podświetlanie akapitu w Etapie 6.
+
+#### Miara odległości
+
+Domyślna miara w ChromaDB to odległość euklidesowa (`l2`). Kolekcja jest
+tworzona z `hnsw:space = cosine`, bo dla embeddingów właściwa jest miara
+kosinusowa: patrzy na kierunek wektora, nie na jego długość, więc dłuższy
+fragment nie wydaje się przez to mniej podobny.
+
+Wynik dostaje obok `distance` także `similarity = 1 - distance`, żeby
+w panelu diagnostycznym z Etapu 6 większa liczba znaczyła „bardziej
+podobny".
+
+#### Źródła odtwarzane z fragmentów
+
+Baza przechowuje fragmenty, nie źródła. `list_sources` odtwarza listę
+źródeł, przeglądając metadane wszystkich fragmentów i grupując je po
+`source_id`. Przy rozmiarach lokalnej bazy wiedzy to wystarcza; osobna
+tabela źródeł byłaby na tym etapie nadmiarem, ale przy tysiącach
+fragmentów zacznie się ciągnąć (zapisane w IDEAS.md).
+
+`delete_source` zgłasza `KeyError`, gdy źródła nie ma. Rozróżnienie jest
+istotne: endpoint zwraca wtedy 404, a nie udaje, że usunął coś, czego nie
+było.
+
+#### Endpointy
+
+| Endpoint | Przepływ |
+| --- | --- |
+| `POST /sources/pdf` | plik w pamięci → `load_pdf_bytes` → `chunk_pdf_pages` → `add_source` |
+| `POST /sources/url` | adres → `load_url` → `chunk_web_page` → `add_source` |
+| `GET /sources` | `list_sources` |
+| `DELETE /sources/{id}` | `delete_source` |
+
+`ValueError` z warstw niższych jest tłumaczony na HTTP 400, bo u nas
+oznacza zawsze złe dane wejściowe albo brak klucza w `.env` — wina leży
+po stronie żądania lub konfiguracji, nie serwera. `KeyError` z usuwania
+daje 404.
+
+#### Dlaczego embeddingi są wstrzykiwane
+
+`add_source` i `search` przyjmują parametr `embed_fn`. Domyślnie wołają
+API OpenAI, ale testy podstawiają własną funkcję. Bez tego cały zestaw
+testów wymagałby klucza API, kosztował pieniądze przy każdym
+uruchomieniu i dawał za każdym razem trochę inne wyniki.
+
+Zamiennik w `tests/conftest.py` liczy embedding metodą worka słów: wyrazy
+trafiają do kubełków wybranych stabilnym skrótem (crc32, bo `hash()`
+w Pythonie jest losowany przy każdym uruchomieniu), a wektor jest
+normalizowany do długości 1.
+
+Pierwsza wersja miała 64 wymiary i okazała się bezużyteczna: wyrazy
+wpadały do tych samych kubełków i zapytanie o dług netto wyciągało
+stronę o przychodach. Przy 1024 wymiarach kolizje są rzadkie i wszystkie
+pięć pytań testowych trafia we właściwą stronę. Zamiennik rozpoznaje
+jednak tylko wspólne wyrazy, nie znaczenie — dlatego pytania w testach
+używają słów występujących w dokumencie dosłownie, a jakość prawdziwych
+embeddingów sprawdzana jest osobno, poza zestawem testów.
+
+#### Co sprawdzono poza testami
+
+Jednorazowy przebieg na prawdziwym API, na syntetycznym raporcie
+z testów: 4 fragmenty, 848 tokenów, wektory o 1536 wymiarach. Pytania
+zadane naturalnym językiem trafiły we właściwe fragmenty, w tym pytanie
+o „ryzyka walutowe", którego słów nie ma w dokumencie.
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
@@ -195,3 +326,16 @@ wobec prawdziwego serwera sprawdzono osobno, ręcznie.
   artykułu, ale też bardzo krótkie, lecz sensowne. Lepiej powiedzieć
   użytkownikowi wprost, że źródła nie dodano, niż zapisać do bazy
   tekst „Start".
+- **Funkcja licząca embeddingi jest wstrzykiwana.** Koszt: dodatkowy
+  parametr w dwóch funkcjach. Zysk: zestaw testów nie wymaga klucza
+  API, nic nie kosztuje i daje powtarzalne wyniki. Ten sam punkt
+  pozwoli kiedyś podstawić model lokalny.
+- **Jedna kolekcja na całą bazę wiedzy.** Wiele osobnych baz jest
+  poza zakresem wersji 1 (SPEC sekcja 7), a jedna kolekcja znaczy,
+  że pytanie przeszukuje wszystkie źródła naraz.
+- **Miara kosinusowa zamiast domyślnej euklidesowej.** Dla
+  embeddingów liczy się kierunek wektora, nie jego długość.
+- **Python 3.14 wystarczył.** Ryzyko zapisane po Etapie 1 nie
+  zmaterializowało się: ChromaDB 1.5.9 wraz z onnxruntime
+  zainstalowało się bez przeszkód, więc zejście do 3.12 nie było
+  potrzebne.

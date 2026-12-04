@@ -8,7 +8,14 @@ HTML jest zapisany jako napis, bo testy ekstrakcji nie mogą zależeć od
 sieci — cudzy serwer bywa niedostępny, a treść artykułu się zmienia.
 """
 
+import math
+import re
+import zlib
+
 import pytest
+
+from app.config import get_settings
+from app.retrieval import vector_store
 
 # --- Treść przykładowego raportu -------------------------------------------
 #
@@ -265,3 +272,103 @@ URL_ARTYKULU = "https://przyklad.test/gielda/alfa-sa-wyniki-iii-kwartal"
 def html_artykulu() -> str:
     """HTML artykułu giełdowego z menu, paskiem bocznym i stopką."""
     return HTML_ARTYKULU
+
+# --- Sztuczny model embeddingów -------------------------------------------
+#
+# Testy nie wołają API OpenAI: kosztowałoby to pieniądze, wymagałoby
+# klucza i dawało za każdym razem inny wynik. Zamiast tego liczymy
+# embedding lokalnie, metodą worka słów (bag of words):
+#
+#   1. tekst rozbijamy na wyrazy,
+#   2. każdy wyraz trafia do jednego z WYMIAROW_TESTOWYCH kubełków,
+#      wybranego stabilnym skrótem (crc32, nie hash() — ten jest losowany
+#      przy każdym uruchomieniu Pythona),
+#   3. wektor normalizujemy do długości 1, żeby miara kosinusowa
+#      porównywała kierunki, a nie długości tekstów.
+#
+# To nie jest model znaczenia: rozpoznaje wspólne wyrazy, nie sens.
+# Wystarcza jednak, by sprawdzić, że cała maszyneria działa — zapytanie
+# o dług netto wyciąga z bazy fragment mówiący o długu netto. Jakość
+# prawdziwych embeddingów sprawdzamy osobno, poza zestawem testów.
+
+# Liczba wymiarów wektora. Musi być wyraźnie większa niż liczba
+# różnych wyrazów w materiale testowym, inaczej wyrazy wpadają do tych
+# samych kubełków i podobieństwo przestaje odpowiadać treści. Przy 64
+# wymiarach zapytanie o dług netto wyciągało stronę o przychodach —
+# czysty artefakt kolizji.
+WYMIAROW_TESTOWYCH = 1024
+
+
+def _kubelek(slowo: str) -> int:
+    """Przypisuje wyraz do kubełka w sposób stabilny między uruchomieniami."""
+    return zlib.crc32(slowo.encode("utf-8")) % WYMIAROW_TESTOWYCH
+
+
+def sztuczny_embedding(teksty: list[str]) -> list[list[float]]:
+    """Liczy embeddingi metodą worka słów — zamiennik API w testach.
+
+    Args:
+        teksty: Teksty do zamiany na wektory.
+
+    Returns:
+        Lista znormalizowanych wektorów, po jednym na tekst.
+    """
+    wektory: list[list[float]] = []
+
+    for tekst in teksty:
+        wektor = [0.0] * WYMIAROW_TESTOWYCH
+        for slowo in re.findall(r"\w+", tekst.lower()):
+            wektor[_kubelek(slowo)] += 1.0
+
+        dlugosc = math.sqrt(sum(skladowa * skladowa for skladowa in wektor))
+        if dlugosc == 0:
+            # Tekst bez wyrazów — wektor zerowy psułby miarę kosinusową,
+            # więc dajemy mu jeden ustalony kierunek.
+            wektor[0] = 1.0
+            dlugosc = 1.0
+
+        wektory.append([skladowa / dlugosc for skladowa in wektor])
+
+    return wektory
+
+
+@pytest.fixture
+def embed_testowy():
+    """Funkcja licząca embeddingi bez sięgania do API."""
+    return sztuczny_embedding
+
+
+@pytest.fixture
+def baza_wektorowa(tmp_path, monkeypatch):
+    """Izolowana baza ChromaDB w katalogu tymczasowym testu.
+
+    Podmienia CHROMA_PATH i czyści cache ustawień, więc kod produkcyjny
+    — także endpointy, które nie przyjmują ścieżki — pisze do katalogu
+    testu, a nie do bazy autora.
+
+    Yields:
+        Ścieżka katalogu bazy używanego przez test.
+    """
+    katalog = tmp_path / "chroma"
+    monkeypatch.setenv("CHROMA_PATH", str(katalog))
+    get_settings.cache_clear()
+
+    yield katalog
+
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def baza_bez_api(baza_wektorowa, monkeypatch):
+    """Izolowana baza, w której domyślne liczenie embeddingów nie woła API.
+
+    Podmienia embed_texts wewnątrz vector_store, więc funkcje wywołane
+    bez parametru embed_fn (tak robią endpointy) też używają sztucznego
+    modelu.
+
+    Yields:
+        Ścieżka katalogu bazy używanego przez test.
+    """
+    monkeypatch.setattr(vector_store, "embed_texts", sztuczny_embedding)
+
+    yield baza_wektorowa

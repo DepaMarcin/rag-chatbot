@@ -46,3 +46,27 @@ do kodu w trakcie realizacji etapów.
 - **Zapamiętywanie pobranego HTML.** Przy eksperymentach z parametrami
   dzielenia (Etap 8) ta sama strona jest pobierana wielokrotnie. Cache
   na dysku oszczędziłby czas i ruch na cudzym serwerze.
+
+### Etap 3
+
+- **Rozpoznawanie duplikatów źródeł.** Dwukrotne wgranie tego samego
+  pliku daje dziś dwa osobne źródła i podwójne fragmenty w wynikach.
+  Skrót treści (hash) pozwoliłby ostrzec albo nadpisać.
+- **Limit rozmiaru wgrywanego pliku.** Endpoint czyta cały plik do
+  pamięci. Przy lokalnym użyciu to nic nie szkodzi, ale 500-stronicowy
+  raport zajmie pamięć i zafakturuje dużo tokenów bez ostrzeżenia.
+- **Podgląd kosztu przed zapisem.** Liczbę tokenów znamy przed
+  wywołaniem API (tiktoken), więc dałoby się pokazać szacowany koszt
+  i poprosić o potwierdzenie.
+- **Lokalne embeddingi przez sentence-transformers.** Działałyby bez
+  klucza i bez opłat, kosztem jakości i czasu pierwszego uruchomienia.
+  Interfejs jest już gotowy — `embed_fn` wystarczy podmienić.
+- **Osobna tabela źródeł.** Dziś lista źródeł powstaje z przejrzenia
+  metadanych wszystkich fragmentów. Przy tysiącach fragmentów to się
+  zacznie ciągnąć.
+- **Wyszukiwanie hybrydowe.** Embeddingi gubią dokładne liczby
+  i nazwy własne. Połączenie z wyszukiwaniem słownym (BM25) pomaga
+  w pytaniach typu „ile dokładnie wyniósł zysk w 2025".
+- **Ponowne liczenie embeddingów po zmianie modelu.** Zmiana
+  OPENAI_EMBEDDING_MODEL unieważnia wektory w bazie, ale nic tego nie
+  pilnuje — wyniki po cichu się pogorszą.
