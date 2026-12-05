@@ -692,8 +692,14 @@ a:hover {
 
 /* --- Ekran źródeł --------------------------------------------------- */
 
+/* Powłoka .czytnik ma stałą wysokość i ucina to, co z niej wystaje
+ * (pasek górny musi zostać na miejscu), więc ekran pod paskiem musi
+ * przewijać się sam. Bez tego dłuższa lista — źródeł albo pytań
+ * z przebiegu — po prostu znika poza oknem. */
 .ekran-zrodel {
   flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   padding: 48px 32px 56px;
   display: flex;
   justify-content: center;
@@ -850,6 +856,184 @@ a:hover {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
+/* --- Panel jakości (Etap 8) ----------------------------------------- */
+
+.miary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--linia-wlosowa);
+  margin: 0 0 40px;
+}
+
+.miara {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 20px 22px 22px;
+  background: var(--tlo-interfejsu);
+}
+
+.miara__wartosc {
+  font-family: var(--font-tresci);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+  line-height: 1.1;
+}
+
+.miara__podpis {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--tekst-drugorzedny);
+  line-height: 1.5;
+}
+
+.miara__dopisek {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--tekst-wyciszony);
+}
+
+.parametry {
+  margin: 0 0 40px;
+}
+
+.parametry__lista {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 20px;
+  margin: 14px 0 0;
+}
+
+.parametry__nazwa {
+  font-size: 12px;
+  color: var(--tekst-drugorzedny);
+}
+
+.parametry__wartosc {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.lista-naglowek--pytania,
+.lista-naglowek--historia {
+  margin-top: 40px;
+}
+
+.pytanie-testowe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--linia-wlosowa);
+}
+
+.pytanie-testowe__opis {
+  flex: 999 1 320px;
+  min-width: 0;
+}
+
+.pytanie-testowe__tresc {
+  font-family: var(--font-tresci);
+  font-size: 17px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pytanie-testowe__odpowiedz {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--tekst-drugorzedny);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pytanie-testowe__uwaga,
+.pytanie-testowe__fragmenty {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--tekst-wyciszony);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pytanie-testowe__ocena {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* Ocena jest nazwana słowem, nie tylko kolorem: SPEC sekcja 9 wymaga,
+ * żeby stan dawał się odczytać bez rozróżniania barw. */
+.znacznik {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid var(--obramowanie);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--tekst-drugorzedny);
+}
+
+.znacznik--zgodne {
+  border-color: var(--akcent);
+  color: var(--akcent);
+}
+
+.znacznik--niezgodne,
+.znacznik--blad {
+  border-color: var(--pasek-podswietlenia);
+  color: var(--podswietlenie);
+}
+
+.znacznik--pudlo {
+  border-style: dashed;
+}
+
+.przewijanie-tabeli {
+  overflow-x: auto;
+}
+
+.tabela-przebiegow {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tabela-przebiegow th {
+  padding: 12px 10px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--tekst-wyciszony-na-kolumnie);
+  border-bottom: 1px solid var(--tekst-glowny);
+  white-space: nowrap;
+}
+
+.tabela-przebiegow td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--linia-wlosowa);
+  white-space: nowrap;
+}
+
+.tabela-przebiegow .kolumna-liczby {
+  text-align: right;
+}
+
+.wiersz-najnowszy td {
+  color: var(--tekst-glowny);
+  background: var(--tlo-kolumny);
+}
+
 /* --- Poniżej 900 px: kolumny jedna pod drugą, dokument pierwszy ----- */
 /*
  * SPEC sekcja 9: „Poniżej 900 px szerokości okna kolumny układają się
@@ -872,7 +1056,8 @@ a:hover {
   }
 
   .kolumna-dokumentu,
-  .rozmowa {
+  .rozmowa,
+  .ekran-zrodel {
     overflow-y: visible;
   }
 

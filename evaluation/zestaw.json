@@ -1,0 +1,181 @@
+{
+  "opis": "Zestaw testowy do Etapu 8. Pytania dotycza dokumentow z katalogu evaluation/dokumenty, ktore sa wersjonowane razem z tym plikiem. Spolki Alfa, Beta i Gamma sa wymyslone.",
+  "pytania": [
+    {
+      "id": "alfa-przychody",
+      "question": "Jakie byly przychody ze sprzedazy netto grupy Alfa Logistyka w 2025 roku i jak zmienily sie wobec roku poprzedniego?",
+      "expected_answer": "Przychody ze sprzedazy netto wyniosly 1 284,6 mln zl, o 16,5 procent wiecej niz 1 102,3 mln zl rok wczesniej.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-marza",
+      "question": "Jaka byla marza operacyjna Alfa Logistyka i jak zmienila sie rok do roku?",
+      "expected_answer": "Marza operacyjna wyniosla 11,5 procent wobec 9,8 procent rok wczesniej.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-dywidenda",
+      "question": "Ile wynosi rekomendowana dywidenda na akcje w Alfa Logistyka i jaki to udzial w zysku?",
+      "expected_answer": "Zarzad rekomenduje 1,20 zl na akcje, co odpowiada 31 procent zysku netto.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-dlug",
+      "question": "Ile wynosil dlug netto Alfa Logistyka, jaki byl wskaznik dlugu netto do EBITDA i ile wynosil ten wskaznik rok wczesniej?",
+      "expected_answer": "Dlug netto wyniosl 402,7 mln zl, a wskaznik dlugu netto do EBITDA 1,9 wobec 2,4 rok wczesniej.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-capex",
+      "question": "Ile wyniosly naklady inwestycyjne Alfa Logistyka i czego dotyczyly?",
+      "expected_answer": "Naklady inwestycyjne wyniosly 86,1 mln zl i dotyczyly rozbudowy platformy sprzedazy internetowej oraz modernizacji centrum logistycznego w Strykowie.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-ryzyka",
+      "question": "Jakie trzy czynniki ryzyka na 2026 rok wskazuje zarzad Alfa Logistyka?",
+      "expected_answer": "Wrazliwosc na kurs euro, w ktorym rozliczane jest 62 procent zakupow towarow; rosnaca konkurencja platform zagranicznych w segmencie cyfrowym; ryzyko przedluzenia procedur administracyjnych dla nowego centrum logistycznego.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-zatrudnienie",
+      "question": "Ile osob zatrudniala grupa Alfa Logistyka na koniec 2025 roku, a ile rok wczesniej?",
+      "expected_answer": "4 180 osob w przeliczeniu na pelne etaty, wobec 3 940 rok wczesniej.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "alfa-akcjonariusz",
+      "question": "Kto jest najwiekszym akcjonariuszem Alfa Logistyka i jaki ma udzial?",
+      "expected_answer": "Fundusz Polaris Capital z udzialem 23,4 procent w kapitale zakladowym.",
+      "expected_source": "alfa_logistyka_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "beta-strata",
+      "question": "Dlaczego Beta Energia zanotowala strate netto w 2025 roku?",
+      "expected_answer": "Strata netto wyniosla 48,6 mln zl i byla skutkiem odpisu aktualizujacego wartosc bloku weglowego w Elektrowni Polnoc w kwocie 310 mln zl.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "beta-ebitda",
+      "question": "Ile wyniosla EBITDA Beta Energia i jak zmienila sie rok do roku?",
+      "expected_answer": "EBITDA wyniosla 742,5 mln zl wobec 689,1 mln zl rok wczesniej.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "beta-oze",
+      "question": "Jaka moc zainstalowana ze zrodel odnawialnych ma Beta Energia i jaki to udzial?",
+      "expected_answer": "1 240 MW, co stanowi 31 procent calkowitej mocy zainstalowanej grupy.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "beta-emisyjnosc",
+      "question": "Jak zmienila sie emisyjnosc wytwarzania w Beta Energia?",
+      "expected_answer": "Spadla do 612 kg CO2 na MWh wobec 688 kg rok wczesniej.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "beta-spory",
+      "question": "W ilu postepowaniach sadowych jest strona Beta Energia i jaka jest ich laczna wartosc?",
+      "expected_answer": "W dwunastu postepowaniach o lacznej wartosci przedmiotu sporu 214 mln zl.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "beta-taryfa",
+      "question": "O ile wzrosna oplaty dystrybucyjne Beta Energia w 2026 roku?",
+      "expected_answer": "Taryfa dystrybucyjna na 2026 rok zaklada sredni wzrost oplat o 4,8 procent.",
+      "expected_source": "beta_energia_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-zysk",
+      "question": "Ile wyniosl zysk netto Gamma Banku i jak zmienil sie rok do roku?",
+      "expected_answer": "Zysk netto wyniosl 1 046 mln zl wobec 812 mln zl rok wczesniej.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-roe",
+      "question": "Jakie wskazniki ROE i kosztow do dochodow osiagnal Gamma Bank?",
+      "expected_answer": "ROE wyniosl 14,8 procent, a wskaznik kosztow do dochodow 41,3 procent.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 1,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-npl",
+      "question": "Jaki byl wskaznik NPL w Gamma Banku i jak sie zmienil?",
+      "expected_answer": "Wskaznik NPL wyniosl 4,1 procent wobec 4,6 procent rok wczesniej.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-rezerwa",
+      "question": "Ile wynosi rezerwa Gamma Banku na ryzyko prawne kredytow walutowych, o ile zwiekszyla sie w ciagu roku i jaka czesc czynnego portfela tych kredytow pokrywa?",
+      "expected_answer": "Na koniec roku 2 180 mln zl, zwiekszona w ciagu roku o 420 mln zl; pokrywa 96 procent czynnego portfela tych kredytow.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 2,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-oddzialy",
+      "question": "Ile oddzialow zamknal Gamma Bank i ile prowadzil na koniec roku?",
+      "expected_answer": "Zamknal 46 oddzialow i na koniec grudnia prowadzil 328 placowek.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "gamma-mobilna",
+      "question": "Ilu klientow Gamma Banku korzystalo aktywnie z aplikacji mobilnej i jak ta liczba zmienila sie wobec roku poprzedniego?",
+      "expected_answer": "2,11 mln klientow, o 18,6 procent wiecej niz rok wczesniej.",
+      "expected_source": "gamma_bank_2025.pdf",
+      "expected_page": 3,
+      "should_answer": true
+    },
+    {
+      "id": "brak-prezes-beta",
+      "question": "Kto jest prezesem zarzadu Beta Energia?",
+      "expected_answer": "",
+      "expected_source": null,
+      "expected_page": null,
+      "should_answer": false
+    },
+    {
+      "id": "brak-prognoza-2027",
+      "question": "Jakie przychody prognozuje Alfa Logistyka na 2027 rok?",
+      "expected_answer": "",
+      "expected_source": null,
+      "expected_page": null,
+      "should_answer": false
+    }
+  ]
+}

@@ -140,3 +140,36 @@ do kodu w trakcie realizacji etapów.
 - **Czyszczenie historii przebiegów.** Plik oceny.jsonl rośnie bez
   końca. Przy dłuższej pracy przyda się rotacja albo polecenie
   kasujące wpisy starsze niż N dni.
+
+### Etap 8
+
+- **Kilka powtórzeń tego samego pytania w przebiegu.** Model nie
+  przyjmuje `temperature=0`, więc dwa przebiegi przy tych samych
+  parametrach dadzą nieco inne wyniki. Trzy powtórzenia i mediana
+  pokazałyby, czy różnica między przebiegami jest realna, czy to szum.
+- **Zestaw pytań o odpowiedziach rozsypanych po kilku dokumentach.**
+  Dziś każde pytanie ma odpowiedź w jednym miejscu jednego raportu.
+  Pytanie typu „która z trzech spółek miała najwyższą marżę" mierzyłoby
+  co innego — składanie odpowiedzi z wielu źródeł.
+- **Wykres przebiegów w panelu.** Tabela pokazuje liczby, ale trend
+  przy kilkunastu przebiegach lepiej widać na wykresie. Bez biblioteki
+  wystarczyłby prosty SVG.
+- **Porównanie dwóch przebiegów obok siebie.** Dziś widać szczegóły
+  ostatniego i liczby zbiorcze poprzednich. Zestawienie „to pytanie
+  było poprawne przy top_k 5, a przy top_k 1 już nie" wskazywałoby
+  palcem, co dokładnie zepsuła zmiana.
+- **Siatka parametrów jednym poleceniem.** Dziś porównanie trzech
+  wartości `top_k` to trzy uruchomienia skryptu. Przebieg po liście
+  wartości robiłby to sam, ale rachunek rośnie liniowo.
+- **Zapamiętanie embeddingów korpusu między przebiegami.** Przy
+  niezmienionych `chunk_size`, `chunk_overlap` i modelu embeddingów
+  indeksowanie od nowa liczy dokładnie to samo. Cache na dysku ściąłby
+  koszt porównywania samych `top_k`.
+- **Ocena poprawności drugim sędzią.** Jeden model oceniający bywa
+  stronniczy albo zbyt surowy — pięć odrzuconych odpowiedzi z pierwszego
+  przebiegu okazało się wadą brzmienia pytań, nie aplikacji. Dwa
+  niezależne werdykty i zgłaszanie rozbieżności byłyby uczciwsze.
+- **Osobny katalog danych dla ewaluacji.** Historia przebiegów leży
+  w `CHROMA_PATH` razem z bazą użytkownika, bo SPEC sekcja 11 zamyka
+  listę zmiennych środowiskowych. Własna zmienna rozdzieliłaby dane
+  aplikacji od danych pomiarowych.

@@ -33,7 +33,7 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-7 ukończone)
+## Stan obecny (Etapy 1-8 ukończone)
 
 Cały przepływ działa od końca do końca i ma twarz: pod `/` stoi
 czytnik, pod `/zrodla` ekran dodawania i listy źródeł. Pytanie zadane
@@ -45,7 +45,11 @@ fragmenty z wynikami podobieństwa — także te, których model nie
 użył. Każda odpowiedź przechodzi drugie przejście: inny model dzieli
 ją na zdania i ocenia, czy fragmenty je potwierdzają — zdania bez
 pokrycia są podkreślone, a cała ocena trafia do pliku z historią.
-Brakuje zestawu testowego i panelu jakości (Etap 8).
+Jakość całości da się zmierzyć: skrypt `scripts/ewaluacja.py`
+przepuszcza przez aplikację zestaw 22 pytań o znanych odpowiedziach,
+liczy trzy miary i dopisuje przebieg do historii, a ekran `/jakosc`
+pokazuje ostatni przebieg i poprzednie wyniki razem z parametrami,
+przy których powstały.
 
 ### Moduły
 
@@ -62,11 +66,19 @@ Brakuje zestawu testowego i panelu jakości (Etap 8).
 | `app/generation/llm.py` | Wywołanie modelu i odczyt przypisów |
 | `app/generation/verifier.py` | Drugie przejście: ocena zdań względem fragmentów |
 | `app/openai_client.py` | Jedna fabryka klienta OpenAI dla obu modeli |
-| `app/storage.py` | Zapis ocenionych odpowiedzi i statystyki przebiegów |
+| `app/storage.py` | Zapis ocenionych odpowiedzi i przebiegów, statystyki |
+| `app/evaluation/dataset.py` | Wczytanie i sprawdzenie zestawu pytań testowych |
+| `app/evaluation/judge.py` | Ocena poprawności odpowiedzi względem wzorca |
+| `app/evaluation/runner.py` | Przebieg zestawu i trzy miary jakości |
+| `scripts/ewaluacja.py` | CLI: uruchomienie przebiegu z podmianą parametrów |
+| `evaluation/zestaw.json` | 22 pytania testowe z oczekiwanymi odpowiedziami |
+| `evaluation/zbuduj_dokumenty.py` | Generator trzech fikcyjnych raportów korpusu |
 | `app/static/index.html` | Czytnik: pasek, kolumna odpowiedzi, kolumna dokumentu |
 | `app/static/zrodla.html` | Ekran źródeł: dodawanie plików i adresów, lista |
+| `app/static/jakosc.html` | Panel jakości: ostatni przebieg i historia wyników |
 | `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, podświetlenia, panel, oceny zdań |
 | `app/static/zrodla.js` | Logika ekranu źródeł: dodawanie i usuwanie |
+| `app/static/jakosc.js` | Logika panelu jakości: miary, parametry, tabela |
 | `app/static/styl.css` | Wariant „Atrament" ze SPEC sekcja 9, jeden arkusz |
 
 ### Konfiguracja
@@ -734,6 +746,140 @@ pokazuje żadnego ostrzeżenia ani podkreślenia, a odpowiedź z dwoma
 zdaniami bez pokrycia dostaje faliste podkreślenia, wyjaśnienia pod
 kursorem i wiersz „2 z 3 zdań bez pełnego pokrycia w źródłach".
 
+### Zestaw testowy i panel jakości (Etap 8)
+
+#### Własny korpus zamiast prawdziwych raportów
+
+Zestaw pytań musi mieć znane odpowiedzi, a prawdziwy raport spółki jest
+cudzym utworem i zmienia się pod adresem. Dlatego korpus jest
+syntetyczny: `evaluation/zbuduj_dokumenty.py` składa trzy fikcyjne
+raporty roczne (logistyka, energetyka, bank), po trzy strony każdy,
+i zapisuje je jako PDF-y w `evaluation/dokumenty/`. Pliki są
+w repozytorium, więc przebieg da się powtórzyć na czystym klonie
+i porównać wyniki między maszynami.
+
+Teksty są po polsku, ale bez znaków diakrytycznych — standardowa
+czcionka Helvetica w PDF nie ma glifów dla „ł" czy „ę", a dokładanie
+własnej czcionki do generatora przesłoniłoby to, co korpus ma robić.
+
+#### Co niesie jedno pytanie
+
+Każda pozycja `evaluation/zestaw.json` odpowiada dokładnie jednej
+mierzonej wielkości:
+
+| Pole | Po co |
+| --- | --- |
+| `expected_answer` | wzorzec do oceny poprawności |
+| `expected_source`, `expected_page` | właściwy fragment — miara skuteczności wyszukiwania |
+| `should_answer` | czy odpowiedź ma w ogóle powstać |
+
+Dwa z 22 pytań mają `should_answer: false`: pytają o rzeczy, których
+w dokumentach nie ma. Poprawną odpowiedzią jest wtedy stałe zdanie
+o braku informacji — bez nich zestaw nie sprawdzałby zasady z SPEC
+sekcja 4 punkt 6.
+
+Pytanie musi pytać dokładnie o to, co zawiera wzorzec. Pierwszy
+przebieg na prawdziwym modelu dał 77,3% poprawnych i pięć odpowiedzi
+odrzuconych za to, że podawały jedną liczbę, podczas gdy wzorzec
+wymieniał dwie — a pytanie prosiło tylko o tę jedną. To była wada
+zestawu, nie aplikacji; pytania zostały przeredagowane, żeby prosiły
+o komplet wartości.
+
+#### Ocenia model, nie porównanie tekstu
+
+`gpt-6.2-sol` nie przyjmuje `temperature=0`, więc to samo pytanie dwa
+razy daje inne sformułowanie tej samej treści. Dosłowne porównanie
+mierzyłoby więc szum. Poprawność ocenia `gpt-6-luna` — ten sam model,
+który w Etapie 7 weryfikuje zdania; SPEC sekcja 3 przewiduje go wprost
+do przebiegów Etapu 8. Instrukcja jest wąska: liczy się treść, a inna
+liczba, data, nazwa albo pominięta wielkość ze wzorca znaczy „błędna".
+
+Pytania z `should_answer: false` ocenia sam kod, porównaniem ze stałą
+`BRAK_INFORMACJI`. Taniej i bez miejsca na wątpliwość.
+
+#### Korpus indeksowany od nowa przy każdym przebiegu
+
+`uruchom_zestaw` zakłada świeżą bazę w `CHROMA_PATH/ewaluacja/<czas>`,
+wczytuje do niej korpus przy parametrach przebiegu i kasuje ją
+w bloku `finally`. Inaczej zmiana wielkości fragmentu nie miałaby
+żadnego skutku — fragmenty w bazie zostałyby takie, jakie były.
+Przy okazji przebieg nie dotyka źródeł dodanych przez użytkownika.
+
+Kasowanie katalogu na Windowsie wymagało `vector_store.zamknij_klienta`:
+ChromaDB trzyma otwarty plik SQLite, a klient jest w `lru_cache`, więc
+samo `rmtree` zostawiałoby zablokowane pliki.
+
+#### Trzy miary
+
+| Miara | Co liczy | Po czym |
+| --- | --- | --- |
+| `accuracy` | udział odpowiedzi poprawnych | wszystkie pytania |
+| `supported_share` | udział zdań potwierdzonych w źródłach | zdania wszystkich odpowiedzi razem |
+| `retrieval_hit` | udział pytań z trafionym fragmentem | tylko pytania z `should_answer: true` |
+
+Pokrycie liczy się po zdaniach, a nie po odpowiedziach: długa
+odpowiedź z jednym zdaniem bez pokrycia waży inaczej niż krótka,
+w której to samo zdanie jest jedyne. Trafienie wymaga zgodności pliku
+i numeru strony naraz — sam plik to za mało przy raporcie, w którym
+każda strona mówi o czym innym.
+
+#### Przebieg liczy skrypt, aplikacja tylko pokazuje
+
+Zestaw to 22 pytania razy trzy wywołania modelu, czyli minuty pracy
+i rachunek za API. Przycisk „policz teraz" w przeglądarce byłby
+pułapką — użytkownik kliknąłby, nie wiedząc, co uruchamia. Dlatego
+przebieg uruchamia `scripts/ewaluacja.py`, a `GET /evaluation/runs`
+tylko czyta historię z `przebiegi.jsonl`.
+
+Każdy argument CLI (`--top-k`, `--chunk-size`, `--chunk-overlap`,
+`--chat-model`, `--verify-model`) nadpisuje jeden parametr na czas
+jednego przebiegu. Plik `.env` zostaje nietknięty, a wartość, przy
+której policzono wynik, trafia do zapisu razem z miarami — inaczej
+historia mówiłaby, jak było, ale nie dlaczego.
+
+#### Ekran `/jakosc`
+
+Panel pokazuje ostatni przebieg w szczegółach: cztery miary, komplet
+parametrów i wszystkie pytania z odpowiedzią, uzasadnieniem oceny
+i listą pobranych fragmentów. Pod spodem stoi tabela wszystkich
+przebiegów — po jednym wierszu, z parametrami obok wyników, żeby
+różnicę dało się przypisać do zmiany, która ją wywołała.
+
+Ocena jest nazwana słowem („poprawna", „błędna", „fragment
+nietrafiony"), nie samym kolorem: SPEC sekcja 9 wymaga, żeby stan dawał
+się odczytać bez rozróżniania barw. Znacznik „fragment nietrafiony"
+nie pojawia się przy pytaniach z `should_answer: false` — właściwego
+fragmentu tam po prostu nie ma, więc jego brak nie jest pudłem.
+
+Przy okazji wyszła wada układu z Etapu 5: powłoka `.czytnik` ma stałą
+wysokość i ucina to, co z niej wystaje, więc ekran pod paskiem musi
+przewijać się sam. Lista źródeł nigdy nie była dość długa, żeby to
+pokazać; lista 22 pytań — owszem.
+
+#### Co sprawdzono na prawdziwym modelu
+
+Kryterium etapu wymaga różnicy między przebiegami po zmianie
+parametru. Oba przebiegi poszły na prawdziwych modelach, na tym samym
+zestawie 22 pytań:
+
+| Przebieg | Poprawne | Zdania potwierdzone | Trafiony fragment |
+| --- | --- | --- | --- |
+| parametry domyślne (`top_k` 5) | 100,0% | 92,3% | 100,0% |
+| `--top-k 1` | 81,8% | 84,2% | 90,0% |
+
+Przy jednym pobieranym fragmencie dwa pytania przestały trafiać we
+właściwe miejsce, a cztery odpowiedzi straciły część treści, bo
+wymagały danych z dwóch fragmentów naraz (dług netto i wskaźnik
+z poprzedniego roku, NPL i pokrycie rezerwami). Widać to też
+w pokryciu zdań: model częściej dopowiadał to, czego we fragmencie
+nie było.
+
+W przeglądarce sprawdzono panel przy 1440 px: ostatni przebieg
+z czterema miarami i parametrami, 22 wiersze pytań ze znacznikami
+oceny, tabela obu przebiegów z różnicą `top_k` 5 → 1 i wynikami obok,
+brak poziomego przewijania oraz przewijanie ekranu pod nieruchomym
+paskiem.
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
@@ -801,6 +947,24 @@ kursorem i wiersz „2 z 3 zdań bez pełnego pokrycia w źródłach".
 - **Nieudana weryfikacja nie przewraca żądania.** Odpowiedź przeżywa,
   a powód trafia do pola `error`, więc interfejs mówi wprost, że nie
   sprawdził — zamiast milczeć, co wygląda jak „sprawdzone i czyste".
+- **Przebieg ewaluacji uruchamia skrypt, nie przeglądarka.** 22
+  pytania razy trzy wywołania modelu to minuty i rachunek za API.
+  Aplikacja pokazuje wyniki, ale nie pozwala ich zamówić jednym
+  kliknięciem. Koszt: panel jakości bywa pusty, dopóki ktoś nie
+  uruchomi skryptu.
+- **Każdy przebieg indeksuje korpus od nowa.** Inaczej zmiana
+  wielkości fragmentu nie zmieniłaby niczego, bo fragmenty w bazie
+  zostałyby stare. Koszt: embeddingi całego korpusu przy każdym
+  przebiegu.
+- **Poprawność ocenia model, nie porównanie tekstu.** Model piszący
+  odpowiedzi nie przyjmuje `temperature=0`, więc dosłowne porównanie
+  mierzyłoby sformułowanie zamiast treści. Koszt: trzecie wywołanie
+  na pytanie i ocena, która sama bywa sporna.
+- **Korpus ewaluacyjny jest fikcyjny i trzymany w repozytorium.**
+  Prawdziwy raport spółki jest cudzym utworem i zmienia się pod
+  adresem; zestaw pytań z „prawdziwymi" odpowiedziami przestałby
+  być prawdziwy. Koszt: wyniki mówią o aplikacji, nie o tym, jak
+  radzi sobie z prawdziwym PDF-em ze spółki.
 - **Historia przebiegów w JSON Lines, w katalogu CHROMA_PATH.**
   Dopisanie wiersza nie wymaga przepisania pliku, a uszkodzony wiersz
   psuje jeden zapis. Katalog bez nowej zmiennej środowiskowej, bo

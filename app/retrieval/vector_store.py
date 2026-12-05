@@ -147,6 +147,35 @@ def _klient(sciezka: str) -> chromadb.ClientAPI:
     return chromadb.PersistentClient(path=sciezka)
 
 
+def zamknij_klienta(path: Path) -> None:
+    """Zamyka klienta bazy pod podaną ścieżką i zapomina go z cache'u.
+
+    Potrzebne tylko tam, gdzie katalog bazy ma po użyciu zniknąć —
+    przebieg zestawu testowego z Etapu 8 indeksuje korpus od nowa
+    w katalogu tymczasowym i kasuje go na koniec. Windows nie pozwoli
+    usunąć pliku bazy, dopóki ktoś go trzyma otwarty.
+
+    Args:
+        path: Katalog bazy, który ma zostać zwolniony.
+    """
+    klucz = str(path)
+    try:
+        klient = _klient(klucz)
+    except Exception:  # pragma: no cover - obrona przed zepsutym katalogiem
+        _klient.cache_clear()
+        return
+
+    # ChromaDB nie ma publicznego close(); reset systemu zwalnia zasoby.
+    zamknij = getattr(getattr(klient, "_system", None), "stop", None)
+    if callable(zamknij):
+        try:
+            zamknij()
+        except Exception:  # pragma: no cover - zamykanie nie ma prawa wywrócić
+            pass
+
+    _klient.cache_clear()
+
+
 def get_collection(path: Path | None = None) -> Collection:
     """Zwraca kolekcję fragmentów, tworząc ją przy pierwszym użyciu.
 

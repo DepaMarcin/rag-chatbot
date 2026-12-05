@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czatbot RAG — jakość</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap">
+<link rel="stylesheet" href="/static/styl.css">
+</head>
+<body>
+
+<div class="czytnik">
+
+  <header class="pasek">
+    <a href="/" class="link-zrodel link-powrotu">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      Wróć do czytnika
+    </a>
+    <div class="pasek__odstep"></div>
+    <span id="licznik-przebiegow" class="liczby licznik-paska"></span>
+  </header>
+
+  <div class="ekran-zrodel">
+    <div class="ekran-zrodel__kolumna">
+
+      <h1 class="naglowek-strony">Jakość odpowiedzi</h1>
+      <p class="wprowadzenie">
+        Wyniki zestawu testowego: pytania o znanej odpowiedzi, zadane
+        aplikacji przy ustalonych parametrach. Przebieg liczy skrypt
+        <span class="kod">scripts/ewaluacja.py</span>, ten ekran tylko
+        pokazuje zapisane wyniki.
+      </p>
+
+      <div id="komunikat" class="blad" role="alert" hidden></div>
+
+      <section id="ostatni" hidden>
+        <div class="lista-naglowek">
+          <span class="etykieta">Ostatni przebieg</span>
+          <span class="etykieta liczby" id="czas-ostatniego"></span>
+        </div>
+
+        <div class="miary" id="miary-ostatniego"></div>
+
+        <div class="parametry">
+          <span class="etykieta">Parametry</span>
+          <dl class="parametry__lista" id="parametry-ostatniego"></dl>
+        </div>
+
+        <div class="lista-naglowek lista-naglowek--pytania">
+          <span class="etykieta">Pytania</span>
+          <span class="etykieta">Ocena</span>
+        </div>
+        <div id="lista-pytan"></div>
+      </section>
+
+      <section id="poprzednie" hidden>
+        <div class="lista-naglowek lista-naglowek--historia">
+          <span class="etykieta">Poprzednie wyniki</span>
+        </div>
+        <div class="przewijanie-tabeli">
+          <table class="tabela-przebiegow">
+            <thead>
+              <tr>
+                <th scope="col">Czas</th>
+                <th scope="col" class="kolumna-liczby">Poprawne</th>
+                <th scope="col" class="kolumna-liczby">Pokrycie</th>
+                <th scope="col" class="kolumna-liczby">Trafienia</th>
+                <th scope="col" class="kolumna-liczby">Fragment</th>
+                <th scope="col" class="kolumna-liczby">Zakładka</th>
+                <th scope="col" class="kolumna-liczby">Top k</th>
+                <th scope="col">Model embeddingów</th>
+              </tr>
+            </thead>
+            <tbody id="wiersze-przebiegow"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="stopka-informacyjna">
+        Przebieg liczy się na osobnym korpusie z katalogu
+        <span class="kod">evaluation/dokumenty</span> i nie dotyka źródeł
+        dodanych w aplikacji. Żeby porównać parametry, uruchom skrypt
+        ponownie z innym ustawieniem, na przykład
+        <span class="kod">python scripts/ewaluacja.py --top-k 1</span>.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="/static/jakosc.js"></script>
+</body>
+</html>

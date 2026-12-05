@@ -1,0 +1,4 @@
+# PDF-y korpusu ewaluacyjnego mają strumienie nieskompresowane, więc Git
+# bierze je za tekst i przy autocrlf zamieniłby znaki końca wiersza —
+# a to przesuwa bajty i rozwala tablicę xref w pliku.
+*.pdf binary

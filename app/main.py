@@ -238,6 +238,62 @@ class ChatResponse(BaseModel):
     model: str = Field(description="Nazwa użytego modelu językowego")
 
 
+class RunParameters(BaseModel):
+    """Parametry, przy których policzono przebieg zestawu testowego."""
+
+    chunk_size: int = Field(description="Długość fragmentu w znakach")
+    chunk_overlap: int = Field(description="Zakładka między fragmentami")
+    top_k: int = Field(description="Liczba pobieranych fragmentów")
+    embedding_model: str = Field(description="Model liczący embeddingi")
+    chat_model: str = Field(description="Model piszący odpowiedzi")
+    verify_model: str = Field(description="Model weryfikujący i oceniający")
+
+
+class RunQuestion(BaseModel):
+    """Wynik jednego pytania z zestawu testowego."""
+
+    id: str = Field(description="Identyfikator pytania")
+    question: str = Field(description="Treść pytania")
+    answer: str = Field(description="Odpowiedź, którą dała aplikacja")
+    correct: bool = Field(description="Czy odpowiedź zgadza się ze wzorcem")
+    judge_explanation: str = Field(description="Uzasadnienie oceny poprawności")
+    retrieval_hit: bool = Field(
+        description="Czy właściwy fragment był wśród pobranych"
+    )
+    retrieved: list[str] = Field(
+        default_factory=list, description="Opisy pobranych fragmentów"
+    )
+    labels: dict[str, int] = Field(
+        default_factory=dict, description="Liczba zdań w podziale na oceny"
+    )
+    should_answer: bool = Field(
+        default=True, description="Czy odpowiedź w ogóle powinna powstać"
+    )
+    error: str | None = Field(
+        default=None, description="Powód, dla którego pytanie się nie policzyło"
+    )
+
+
+class EvaluationRun(BaseModel):
+    """Jeden przebieg zestawu testowego (SPEC sekcja 6, Etap 8)."""
+
+    timestamp: str = Field(description="Czas zakończenia przebiegu, ISO 8601")
+    parameters: RunParameters = Field(description="Parametry przebiegu")
+    questions: int = Field(description="Liczba pytań w zestawie")
+    accuracy: float = Field(description="Udział odpowiedzi poprawnych")
+    supported_share: float = Field(
+        description="Udział zdań potwierdzonych w źródłach"
+    )
+    retrieval_hit: float = Field(
+        description="Udział pytań z trafionym fragmentem"
+    )
+    sentences: int = Field(description="Liczba ocenionych zdań")
+    errors: int = Field(description="Liczba pytań, które się nie policzyły")
+    results: list[RunQuestion] = Field(
+        default_factory=list, description="Wyniki poszczególnych pytań"
+    )
+
+
 def _na_odpowiedz(zrodlo: vector_store.Source) -> SourceResponse:
     """Zamienia źródło z bazy na model odpowiedzi API.
 
@@ -699,6 +755,26 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
     )
 
 
+@app.get(
+    "/evaluation/runs",
+    response_model=list[EvaluationRun],
+    summary="Przebiegi zestawu testowego",
+)
+def list_evaluation_runs() -> list[EvaluationRun]:
+    """Zwraca zapisane przebiegi zestawu testowego, od najnowszego.
+
+    SPEC sekcja 5 nie wymienia tego endpointu, ale panel jakości
+    z sekcji 6 (Etap 8) musi skądś wziąć wyniki. Przebiegi liczy skrypt
+    `scripts/ewaluacja.py`, a aplikacja wyłącznie je pokazuje — nie da
+    się stąd uruchomić zestawu, bo to minuty pracy i rachunek za API.
+
+    Returns:
+        Przebiegi w kolejności od najnowszego do najstarszego.
+    """
+    przebiegi = storage.wczytaj_przebiegi()
+    return [EvaluationRun(**przebieg) for przebieg in reversed(przebiegi)]
+
+
 # --- Strony interfejsu -----------------------------------------------------
 #
 # Deklarowane na końcu, po endpointach API, żeby czytanie pliku szło od
@@ -724,3 +800,13 @@ def strona_zrodel() -> FileResponse:
         Plik zrodla.html z katalogu static.
     """
     return FileResponse(KATALOG_STATIC / "zrodla.html")
+
+
+@app.get("/jakosc", include_in_schema=False)
+def strona_jakosci() -> FileResponse:
+    """Serwuje panel jakości z wynikami przebiegów zestawu testowego.
+
+    Returns:
+        Plik jakosc.html z katalogu static.
+    """
+    return FileResponse(KATALOG_STATIC / "jakosc.html")

@@ -459,14 +459,16 @@ def _zabron_api():
     """
     raise AssertionError(
         "Test próbował wywołać prawdziwe API OpenAI. Podmień get_client "
-        "w module, który go woła (llm albo verifier)."
+        "w module, który go woła (llm, verifier albo evaluation.judge)."
     )
 
 
 @pytest.fixture(autouse=True)
 def bez_prawdziwego_api(monkeypatch):
-    """Odcina oba moduły wołające model od prawdziwego API."""
+    """Odcina wszystkie moduły wołające model od prawdziwego API."""
+    from app.evaluation import judge
     from app.generation import llm, verifier
 
     monkeypatch.setattr(llm, "get_client", _zabron_api)
     monkeypatch.setattr(verifier, "get_client", _zabron_api)
+    monkeypatch.setattr(judge, "get_client", _zabron_api)

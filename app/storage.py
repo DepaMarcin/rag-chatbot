@@ -25,6 +25,7 @@ from app.config import get_settings
 from app.generation.prompts import ETYKIETY, POTWIERDZONE
 
 NAZWA_PLIKU = "oceny.jsonl"
+NAZWA_PLIKU_PRZEBIEGOW = "przebiegi.jsonl"
 
 
 @dataclass(frozen=True)
@@ -95,39 +96,44 @@ def policz_etykiety(etykiety: list[str]) -> dict[str, int]:
     return {etykieta: licznik.get(etykieta, 0) for etykieta in ETYKIETY}
 
 
-def zapisz(zapis: ZapisOdpowiedzi, path: Path | None = None) -> Path:
-    """Dopisuje jeden zapis na końcu pliku.
-
-    Katalog jest zakładany, jeśli go nie ma — przy pierwszym pytaniu
-    przed dodaniem jakiegokolwiek źródła baza wektorowa mogła jeszcze
-    nie powstać.
+def sciezka_przebiegow(path: Path | None = None) -> Path:
+    """Zwraca ścieżkę pliku z przebiegami zestawu testowego (Etap 8).
 
     Args:
-        zapis: Odpowiedź wraz z oceną.
         path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+
+    Returns:
+        Ścieżka do pliku JSON Lines z przebiegami.
+    """
+    katalog = path if path is not None else get_settings().chroma_path
+    return Path(katalog) / NAZWA_PLIKU_PRZEBIEGOW
+
+
+def _dopisz(plik: Path, dane: dict) -> Path:
+    """Dopisuje jeden obiekt JSON na końcu pliku.
+
+    Args:
+        plik: Ścieżka pliku JSON Lines.
+        dane: Obiekt do zapisania.
 
     Returns:
         Ścieżka pliku, do którego dopisano wiersz.
     """
-    plik = sciezka_pliku(path)
     plik.parent.mkdir(parents=True, exist_ok=True)
-
     with plik.open("a", encoding="utf-8") as uchwyt:
-        uchwyt.write(json.dumps(asdict(zapis), ensure_ascii=False) + "\n")
-
+        uchwyt.write(json.dumps(dane, ensure_ascii=False) + "\n")
     return plik
 
 
-def wczytaj(path: Path | None = None) -> list[dict]:
-    """Wczytuje wszystkie zapisy, pomijając wiersze uszkodzone.
+def _czytaj(plik: Path) -> list[dict]:
+    """Czyta plik JSON Lines, pomijając wiersze uszkodzone.
 
     Args:
-        path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+        plik: Ścieżka pliku JSON Lines.
 
     Returns:
-        Lista zapisów w kolejności dopisania; pusta, gdy pliku nie ma.
+        Lista obiektów w kolejności dopisania; pusta, gdy pliku nie ma.
     """
-    plik = sciezka_pliku(path)
     if not plik.exists():
         return []
 
@@ -144,6 +150,60 @@ def wczytaj(path: Path | None = None) -> list[dict]:
             zapisy.append(dane)
 
     return zapisy
+
+
+def zapisz_przebieg(przebieg: dict, path: Path | None = None) -> Path:
+    """Dopisuje wynik przebiegu zestawu testowego.
+
+    Args:
+        przebieg: Wynik przebiegu wraz z parametrami i miarami.
+        path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+
+    Returns:
+        Ścieżka pliku, do którego dopisano wiersz.
+    """
+    return _dopisz(sciezka_przebiegow(path), przebieg)
+
+
+def wczytaj_przebiegi(path: Path | None = None) -> list[dict]:
+    """Wczytuje wszystkie przebiegi zestawu testowego.
+
+    Args:
+        path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+
+    Returns:
+        Przebiegi w kolejności dopisania; pusta lista, gdy pliku nie ma.
+    """
+    return _czytaj(sciezka_przebiegow(path))
+
+
+def zapisz(zapis: ZapisOdpowiedzi, path: Path | None = None) -> Path:
+    """Dopisuje jeden zapis na końcu pliku.
+
+    Katalog jest zakładany, jeśli go nie ma — przy pierwszym pytaniu
+    przed dodaniem jakiegokolwiek źródła baza wektorowa mogła jeszcze
+    nie powstać.
+
+    Args:
+        zapis: Odpowiedź wraz z oceną.
+        path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+
+    Returns:
+        Ścieżka pliku, do którego dopisano wiersz.
+    """
+    return _dopisz(sciezka_pliku(path), asdict(zapis))
+
+
+def wczytaj(path: Path | None = None) -> list[dict]:
+    """Wczytuje wszystkie zapisy, pomijając wiersze uszkodzone.
+
+    Args:
+        path: Katalog danych; None bierze CHROMA_PATH z konfiguracji.
+
+    Returns:
+        Lista zapisów w kolejności dopisania; pusta, gdy pliku nie ma.
+    """
+    return _czytaj(sciezka_pliku(path))
 
 
 def statystyki(path: Path | None = None) -> dict:
