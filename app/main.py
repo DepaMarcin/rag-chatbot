@@ -12,6 +12,7 @@ odpowiadał wyłącznie na ich podstawie, i złożenie odpowiedzi z listą
 zacytowanych źródeł.
 """
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile, status
@@ -19,8 +20,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import storage
 from app.config import Settings, get_settings
-from app.generation import llm
+from app.generation import llm, verifier
 from app.ingestion.chunker import chunk_pdf_pages, chunk_web_page
 from app.ingestion.pdf_loader import load_pdf_bytes
 from app.ingestion.web_loader import load_url
@@ -169,6 +171,47 @@ class RetrievedFragment(BaseModel):
     )
 
 
+class SentenceCheck(BaseModel):
+    """Ocena jednego zdania odpowiedzi (SPEC sekcja 6, Etap 7)."""
+
+    sentence: str = Field(description="Zdanie odpowiedzi w ocenianej postaci")
+    label: str = Field(
+        description=(
+            "Ocena: potwierdzone, czesciowo albo bez_potwierdzenia"
+        )
+    )
+    explanation: str = Field(description="Krótkie uzasadnienie oceny")
+    start_char: int | None = Field(
+        default=None,
+        description=(
+            "Początek zdania w tekście odpowiedzi; pusty, gdy nie udało "
+            "się go odnaleźć"
+        ),
+    )
+    end_char: int | None = Field(
+        default=None, description="Koniec zdania w tekście odpowiedzi"
+    )
+
+
+class VerificationResponse(BaseModel):
+    """Wynik drugiego przejścia: oceny zdań odpowiedzi."""
+
+    model: str = Field(description="Nazwa modelu weryfikującego")
+    unsupported: int = Field(
+        description="Liczba zdań bez pełnego potwierdzenia w źródłach"
+    )
+    sentences: list[SentenceCheck] = Field(
+        description="Oceny kolejnych zdań odpowiedzi"
+    )
+    error: str | None = Field(
+        default=None,
+        description=(
+            "Powód, dla którego weryfikacja się nie udała; pusty, gdy "
+            "przebiegła poprawnie"
+        ),
+    )
+
+
 class ChatResponse(BaseModel):
     """Odpowiedź czatbota wraz z listą zacytowanych źródeł."""
 
@@ -188,6 +231,9 @@ class ChatResponse(BaseModel):
         description=(
             "Wszystkie fragmenty pobrane z bazy, w kolejności podobieństwa"
         )
+    )
+    verification: VerificationResponse = Field(
+        description="Ocena zdań odpowiedzi względem pobranych fragmentów"
     )
     model: str = Field(description="Nazwa użytego modelu językowego")
 
@@ -235,6 +281,103 @@ def _na_przypis(numer: int, wynik: vector_store.SearchResult) -> CitedSource:
         end_char=wynik.end_char,
         similarity=wynik.similarity,
     )
+
+
+def _ocen_odpowiedz(
+    odpowiedz: llm.Answer, fragmenty: list[vector_store.SearchResult]
+) -> VerificationResponse:
+    """Uruchamia drugie przejście i pakuje wynik w model odpowiedzi API.
+
+    Błąd weryfikacji nie przewraca całego żądania. Odpowiedź już
+    powstała i jest użyteczna; gubienie jej dlatego, że nie udało się
+    drugie wywołanie, byłoby gorsze niż pokazanie jej z adnotacją, że
+    nie została sprawdzona. Powód trafia do pola `error`, więc interfejs
+    może o tym powiedzieć wprost, zamiast milczeć.
+
+    Odpowiedzi o braku informacji nie wysyłamy do oceny: ich treść to
+    stałe zdanie z promptów, a nie twierdzenie o źródłach.
+
+    Args:
+        odpowiedz: Odpowiedź modelu głównego.
+        fragmenty: Fragmenty, które ten model dostał.
+
+    Returns:
+        Oceny zdań albo pusty wynik z wypełnionym polem `error`.
+    """
+    nazwa_modelu = get_settings().openai_verify_model
+
+    if not odpowiedz.has_answer:
+        return VerificationResponse(
+            model=nazwa_modelu, unsupported=0, sentences=[]
+        )
+
+    try:
+        ocena = verifier.verify_answer(odpowiedz.text, fragmenty)
+    except ValueError as blad:
+        return VerificationResponse(
+            model=nazwa_modelu,
+            unsupported=0,
+            sentences=[],
+            error=str(blad),
+        )
+
+    return VerificationResponse(
+        model=ocena.model,
+        unsupported=ocena.unsupported,
+        sentences=[
+            SentenceCheck(
+                sentence=zdanie.sentence,
+                label=zdanie.label,
+                explanation=zdanie.explanation,
+                start_char=zdanie.start_char,
+                end_char=zdanie.end_char,
+            )
+            for zdanie in ocena.sentences
+        ],
+    )
+
+
+def _zapisz_przebieg(
+    pytanie: str,
+    odpowiedz: llm.Answer,
+    ocena: VerificationResponse,
+    liczba_fragmentow: int,
+) -> None:
+    """Dopisuje odpowiedź wraz z oceną do pliku z historią przebiegów.
+
+    Zapis jest efektem ubocznym: jeśli się nie uda (brak miejsca, brak
+    praw do katalogu), użytkownik i tak dostaje odpowiedź. Statystyki
+    z Etapu 8 stracą wtedy jeden wiersz.
+
+    Args:
+        pytanie: Zadane pytanie.
+        odpowiedz: Odpowiedź modelu głównego.
+        ocena: Wynik weryfikacji.
+        liczba_fragmentow: Ile fragmentów pobrano z bazy.
+    """
+    ustawienia = get_settings()
+    try:
+        storage.zapisz(
+            storage.ZapisOdpowiedzi(
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                question=pytanie,
+                answer=odpowiedz.text,
+                has_answer=odpowiedz.has_answer,
+                chat_model=odpowiedz.model,
+                verify_model=ocena.model,
+                fragment_count=liczba_fragmentow,
+                cited_count=len(odpowiedz.cited_fragments),
+                labels=storage.policz_etykiety(
+                    [zdanie.label for zdanie in ocena.sentences]
+                ),
+                chunk_size=ustawienia.chunk_size,
+                chunk_overlap=ustawienia.chunk_overlap,
+                top_k=ustawienia.top_k,
+                embedding_model=ustawienia.openai_embedding_model,
+            )
+        )
+    except OSError:
+        pass
 
 
 def _na_pobrany_fragment(
@@ -504,11 +647,17 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
     i treścią, także fragmenty pominięte przez model; na tym stoi panel
     diagnostyczny ze SPEC sekcja 5, Etap 6.
 
+    Po wygenerowaniu odpowiedzi idzie drugie wywołanie — innym modelem —
+    które dzieli ją na zdania i ocenia każde względem tych samych
+    fragmentów (Etap 7). Wynik wraca w polu `verification` i jest
+    dopisywany do pliku z historią przebiegów.
+
     Args:
         zadanie: Żądanie z pytaniem użytkownika.
 
     Returns:
-        Odpowiedź, znacznik braku wiedzy, przypisy i pobrane fragmenty.
+        Odpowiedź, znacznik braku wiedzy, przypisy, pobrane fragmenty
+        i ocenę zdań.
 
     Raises:
         HTTPException: 400, gdy pytanie jest puste, brakuje klucza API
@@ -536,12 +685,16 @@ def chat(zadanie: ChatRequest) -> ChatResponse:
         for pozycja, wynik in enumerate(fragmenty, start=1)
     ]
 
+    ocena = _ocen_odpowiedz(odpowiedz, fragmenty)
+    _zapisz_przebieg(zadanie.question, odpowiedz, ocena, len(fragmenty))
+
     return ChatResponse(
         question=zadanie.question,
         answer=odpowiedz.text,
         has_answer=odpowiedz.has_answer,
         sources=zacytowane,
         fragments=pobrane,
+        verification=ocena,
         model=odpowiedz.model,
     )
 

@@ -435,3 +435,38 @@ def wyniki_przykladowe() -> list[SearchResult]:
             source_id="zrodlo-2",
         ),
     ]
+
+
+# --- Bezpiecznik: żaden test nie woła prawdziwego API -----------------------
+#
+# Moduły importują `get_client` do swojej przestrzeni nazw, więc podmiana
+# `app.openai_client.get_client` już ich nie dotyczy — trzeba podmienić
+# każdy z osobna. Fixture jest autouse i podstawia funkcję, która głośno
+# wybucha. Test, który faktycznie potrzebuje modelu, nadpisuje ją własnym
+# zamiennikiem (monkeypatch z testu działa po tym).
+#
+# Powód: przy Etapie 7 jedno żądanie do /chat zaczęło wołać model dwa
+# razy. Weryfikacja wyciekła do prawdziwego API i przez chwilę cały
+# zestaw testów płacił za siebie rachunek.
+
+
+def _zabron_api():
+    """Zastępuje fabrykę klienta OpenAI i przerywa test.
+
+    Raises:
+        AssertionError: Zawsze — wywołanie oznacza, że test sięgnął
+            po prawdziwe API zamiast po zamiennik.
+    """
+    raise AssertionError(
+        "Test próbował wywołać prawdziwe API OpenAI. Podmień get_client "
+        "w module, który go woła (llm albo verifier)."
+    )
+
+
+@pytest.fixture(autouse=True)
+def bez_prawdziwego_api(monkeypatch):
+    """Odcina oba moduły wołające model od prawdziwego API."""
+    from app.generation import llm, verifier
+
+    monkeypatch.setattr(llm, "get_client", _zabron_api)
+    monkeypatch.setattr(verifier, "get_client", _zabron_api)

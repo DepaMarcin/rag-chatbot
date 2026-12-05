@@ -326,6 +326,36 @@ a:hover {
   font-style: italic;
 }
 
+/* Zdanie, którego źródła nie potwierdzają (SPEC sekcja 6, Etap 7).
+ * Falista linia w kolorze paska podświetlenia — ten sam sygnał „patrz
+ * tutaj" co w dokumencie, bez plakietki i bez koloru spoza tabeli.
+ * Wyjaśnienie siedzi w atrybucie title i pokazuje się po najechaniu. */
+.zdanie {
+  cursor: help;
+  text-underline-offset: 5px;
+}
+
+.zdanie--bez-potwierdzenia {
+  text-decoration: underline wavy var(--pasek-podswietlenia);
+  text-decoration-thickness: 1px;
+}
+
+.zdanie--czesciowo {
+  text-decoration: underline dotted var(--pasek-podswietlenia);
+  text-decoration-thickness: 1px;
+}
+
+/* Jednowierszowy stan weryfikacji nad przypisami. Pokazuje się tylko
+ * wtedy, gdy jest o czym mówić. */
+.weryfikacja {
+  margin-top: 18px;
+  padding-left: 10px;
+  border-left: 2px solid var(--pasek-podswietlenia);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--tekst-drugorzedny);
+}
+
 .przypisy {
   margin-top: 28px;
   padding-top: 18px;

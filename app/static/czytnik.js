@@ -35,6 +35,7 @@ const el = {
   trescPytania: document.getElementById("tresc-pytania"),
   podpowiedz: document.getElementById("podpowiedz-startowa"),
   trescOdpowiedzi: document.getElementById("tresc-odpowiedzi"),
+  weryfikacja: document.getElementById("stan-weryfikacji"),
   blokPrzypisow: document.getElementById("blok-przypisow"),
   listaPrzypisow: document.getElementById("lista-przypisow"),
   panel: document.getElementById("panel-wyszukiwania"),
@@ -77,6 +78,68 @@ function ukryjBlad() {
   el.blad.textContent = "";
 }
 
+/** Klasa CSS dla oceny zdania; puste dla zdań potwierdzonych. */
+function klasaOceny(etykieta) {
+  if (etykieta === "bez_potwierdzenia") {
+    return "zdanie zdanie--bez-potwierdzenia";
+  }
+  if (etykieta === "czesciowo") {
+    return "zdanie zdanie--czesciowo";
+  }
+  return "";
+}
+
+/** Wybiera zdania, które da się wyróżnić w tekście odpowiedzi.
+ *
+ * Zdanie bez przesunięć (model przepisał je niedokładnie) oraz zdanie
+ * potwierdzone nie wymagają własnego elementu — idą zwykłym tekstem.
+ */
+function zdaniaDoWyroznienia(ocena) {
+  if (ocena === null || ocena === undefined) {
+    return [];
+  }
+  return ocena.sentences
+    .filter(
+      (zdanie) =>
+        zdanie.start_char !== null &&
+        zdanie.end_char !== null &&
+        klasaOceny(zdanie.label) !== "",
+    )
+    .sort((a, b) => a.start_char - b.start_char);
+}
+
+/** Składa odpowiedź: przypisy klikalne, zdania bez pokrycia wyróżnione. */
+function zbudujOdpowiedz(tekst, ocena) {
+  const wyroznione = zdaniaDoWyroznienia(ocena);
+  const wynik = document.createDocumentFragment();
+  let pozycja = 0;
+
+  for (const zdanie of wyroznione) {
+    const start = Math.max(zdanie.start_char, pozycja);
+    const koniec = Math.min(zdanie.end_char, tekst.length);
+    if (koniec <= start) {
+      continue;
+    }
+    if (start > pozycja) {
+      wynik.appendChild(zbudujPrzypisy(tekst.slice(pozycja, start)));
+    }
+
+    const element = document.createElement("span");
+    element.className = klasaOceny(zdanie.label);
+    // Wyjaśnienie w atrybucie title: pokazuje się po najechaniu
+    // i czyta je czytnik ekranu, bez ani jednej linii kodu więcej.
+    element.title = zdanie.explanation;
+    element.appendChild(zbudujPrzypisy(tekst.slice(start, koniec)));
+    wynik.appendChild(element);
+    pozycja = koniec;
+  }
+
+  if (pozycja < tekst.length) {
+    wynik.appendChild(zbudujPrzypisy(tekst.slice(pozycja)));
+  }
+  return wynik;
+}
+
 /** Opis miejsca w źródle: numer strony dla PDF, adres dla strony www. */
 function opiszMiejsce(zrodlo) {
   if (zrodlo.page_number !== null && zrodlo.page_number !== undefined) {
@@ -103,7 +166,7 @@ function zbudujCel(fragment, pozycja) {
 }
 
 /** Zamienia znaczniki [n] na klikalne indeksy górne, bezpiecznie dla HTML. */
-function zbudujOdpowiedz(tekst) {
+function zbudujPrzypisy(tekst) {
   const fragment = document.createDocumentFragment();
   let pozycja = 0;
   let stykaSieZPrzypisem = false;
@@ -139,6 +202,42 @@ function zbudujOdpowiedz(tekst) {
     fragment.appendChild(document.createTextNode(tekst.slice(pozycja)));
   }
   return fragment;
+}
+
+/** Pokazuje stan weryfikacji nad przypisami.
+ *
+ * Milczy, gdy wszystkie zdania mają pokrycie — komunikat „wszystko się
+ * zgadza" przy każdej odpowiedzi szybko przestaje cokolwiek znaczyć.
+ * Odzywa się tylko wtedy, gdy jest o czym mówić: są zdania bez pokrycia
+ * albo drugie przejście w ogóle się nie udało.
+ */
+function pokazStanWeryfikacji(ocena) {
+  if (ocena === null || ocena === undefined) {
+    el.weryfikacja.hidden = true;
+    return;
+  }
+
+  if (ocena.error) {
+    el.weryfikacja.textContent = `Nie udało się sprawdzić odpowiedzi: ${ocena.error}`;
+    el.weryfikacja.hidden = false;
+    return;
+  }
+
+  const bezPokrycia = ocena.sentences.filter(
+    (zdanie) => zdanie.label !== "potwierdzone",
+  ).length;
+
+  if (bezPokrycia === 0) {
+    el.weryfikacja.hidden = true;
+    return;
+  }
+
+  // Po „z N" zawsze dopełniacz, niezależnie od liczby: „1 z 2 zdań".
+  const wszystkie = ocena.sentences.length;
+  el.weryfikacja.textContent =
+    `${bezPokrycia} z ${wszystkie} zdań bez pełnego pokrycia w źródłach ` +
+    `— podkreślone w odpowiedzi.`;
+  el.weryfikacja.hidden = false;
 }
 
 /** Rysuje listę przypisów pod odpowiedzią; każdy przypis jest przyciskiem. */
@@ -451,6 +550,7 @@ async function zadajPytanie(pytanie) {
   el.trescOdpowiedzi.hidden = false;
   el.trescOdpowiedzi.classList.remove("odpowiedz--brak");
   el.trescOdpowiedzi.textContent = "Szukam w źródłach…";
+  el.weryfikacja.hidden = true;
   el.blokPrzypisow.hidden = true;
   el.panel.hidden = true;
   pokazStrone();
@@ -462,10 +562,13 @@ async function zadajPytanie(pytanie) {
       body: JSON.stringify({ question: pytanie }),
     });
     stan.fragmenty = dane.fragments;
-    el.trescOdpowiedzi.replaceChildren(zbudujOdpowiedz(dane.answer));
+    el.trescOdpowiedzi.replaceChildren(
+      zbudujOdpowiedz(dane.answer, dane.verification),
+    );
     if (!dane.has_answer) {
       el.trescOdpowiedzi.classList.add("odpowiedz--brak");
     }
+    pokazStanWeryfikacji(dane.verification);
     pokazPrzypisy(dane.sources);
     pokazPanel(dane.fragments);
   } catch (wyjatek) {

@@ -139,3 +139,96 @@ def build_messages(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": build_user_message(pytanie, wyniki)},
     ]
+
+
+# --- Weryfikacja odpowiedzi (Etap 7) ---------------------------------------
+#
+# Drugie przejście: osobne wywołanie modelu dzieli odpowiedź na zdania
+# i dla każdego ocenia, czy fragmenty je potwierdzają. Prompt jest tutaj,
+# a nie w verifier.py, z tego samego powodu co instrukcja odpowiadania —
+# treść instrukcji zmienia się częściej niż kod, który ją wysyła.
+
+# Trzy dozwolone etykiety oceny. Kod odrzuca wszystko poza tą trójką,
+# więc nazwy są celowo bez polskich znaków: wędrują przez JSON, trafiają
+# do nazw klas CSS i do statystyk z Etapu 8.
+POTWIERDZONE = "potwierdzone"
+CZESCIOWO = "czesciowo"
+BEZ_POTWIERDZENIA = "bez_potwierdzenia"
+
+ETYKIETY = (POTWIERDZONE, CZESCIOWO, BEZ_POTWIERDZENIA)
+
+SYSTEM_PROMPT_WERYFIKACJI = f"""\
+Sprawdzasz cudzą odpowiedź. Nie poprawiasz jej i nie dopisujesz własnej \
+wiedzy — oceniasz wyłącznie, czy podane fragmenty ją potwierdzają.
+
+ZADANIE:
+
+1. Podziel odpowiedź na zdania. Każde zdanie przepisz DOKŁADNIE tak, jak \
+stoi w odpowiedzi: ten sam zapis, ta sama interpunkcja, razem z numerami \
+przypisów w nawiasach kwadratowych. Niczego nie poprawiasz, nie skracasz \
+i nie tłumaczysz.
+
+2. Każdemu zdaniu przypisz jedną z trzech ocen:
+   - "{POTWIERDZONE}" — całą treść zdania widać we fragmentach,
+   - "{CZESCIOWO}" — część treści widać, a część nie wynika z fragmentów,
+   - "{BEZ_POTWIERDZENIA}" — fragmenty nie potwierdzają tego zdania \
+albo mówią coś innego.
+
+3. Do każdego zdania dopisz jedno krótkie zdanie uzasadnienia po polsku. \
+Przy ocenie innej niż "{POTWIERDZONE}" napisz, czego dokładnie brakuje \
+we fragmentach.
+
+ZASADY OCENY:
+
+- Liczy się treść, nie sformułowanie. Parafraza faktu z fragmentu jest \
+potwierdzona.
+- Liczba, data albo nazwa, której nie ma we fragmentach, oznacza ocenę \
+"{BEZ_POTWIERDZENIA}", nawet jeśli reszta zdania jest poprawna.
+- Nie sprawdzasz, czy numer przypisu jest trafny — sprawdzasz treść \
+zdania względem wszystkich fragmentów naraz.
+- Zdanie, które niczego nie twierdzi o źródłach (grzecznościowe albo \
+wyjaśniające, czym jest ta odpowiedź), oceniasz jako "{POTWIERDZONE}".
+
+Odpowiadasz wyłącznie obiektem JSON w postaci:
+{{"zdania": [{{"zdanie": "...", "ocena": "...", "uzasadnienie": "..."}}]}}\
+"""
+
+
+def build_verification_message(
+    odpowiedz: str, wyniki: Sequence[SearchResult]
+) -> str:
+    """Składa wiadomość do weryfikacji: fragmenty i odpowiedź do oceny.
+
+    Kolejność jest odwrotna niż przy odpowiadaniu — najpierw materiał,
+    na końcu tekst do oceny, bo to on jest zadaniem.
+
+    Args:
+        odpowiedz: Treść odpowiedzi wygenerowanej przez model główny.
+        wyniki: Te same fragmenty, które dostał model główny.
+
+    Returns:
+        Treść wiadomości użytkownika dla modelu weryfikującego.
+    """
+    return (
+        f"FRAGMENTY ŹRÓDEŁ:\n\n"
+        f"{format_context(wyniki)}\n\n"
+        f"ODPOWIEDŹ DO SPRAWDZENIA:\n{odpowiedz}"
+    )
+
+
+def build_verification_messages(
+    odpowiedz: str, wyniki: Sequence[SearchResult]
+) -> list[dict[str, str]]:
+    """Składa pełną listę wiadomości dla modelu weryfikującego.
+
+    Args:
+        odpowiedz: Treść odpowiedzi do sprawdzenia.
+        wyniki: Fragmenty, na których odpowiedź miała się oprzeć.
+
+    Returns:
+        Lista wiadomości w formacie oczekiwanym przez API czatu.
+    """
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT_WERYFIKACJI},
+        {"role": "user", "content": build_verification_message(odpowiedz, wyniki)},
+    ]

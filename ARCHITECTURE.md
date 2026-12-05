@@ -33,7 +33,7 @@ pytanie użytkownika
    └─ 10. odpowiedź + przypisy    POST /chat → frontend
 ```
 
-## Stan obecny (Etapy 1-6 ukończone)
+## Stan obecny (Etapy 1-7 ukończone)
 
 Cały przepływ działa od końca do końca i ma twarz: pod `/` stoi
 czytnik, pod `/zrodla` ekran dodawania i listy źródeł. Pytanie zadane
@@ -42,7 +42,10 @@ i z przypisami. Kliknięcie przypisu otwiera właściwą stronę
 dokumentu, podświetla cytowany fragment i przewija do niego prawą
 kolumnę, a zwijany panel pod odpowiedzią pokazuje wszystkie pobrane
 fragmenty z wynikami podobieństwa — także te, których model nie
-użył. Brakuje weryfikacji zdań (Etap 7) i ewaluacji (Etap 8).
+użył. Każda odpowiedź przechodzi drugie przejście: inny model dzieli
+ją na zdania i ocenia, czy fragmenty je potwierdzają — zdania bez
+pokrycia są podkreślone, a cała ocena trafia do pliku z historią.
+Brakuje zestawu testowego i panelu jakości (Etap 8).
 
 ### Moduły
 
@@ -57,10 +60,12 @@ użył. Brakuje weryfikacji zdań (Etap 7) i ewaluacji (Etap 8).
 | `app/retrieval/vector_store.py` | ChromaDB: zapis źródeł, lista, usuwanie, wyszukiwanie |
 | `app/generation/prompts.py` | Instrukcja systemowa i składanie promptu |
 | `app/generation/llm.py` | Wywołanie modelu i odczyt przypisów |
+| `app/generation/verifier.py` | Drugie przejście: ocena zdań względem fragmentów |
 | `app/openai_client.py` | Jedna fabryka klienta OpenAI dla obu modeli |
+| `app/storage.py` | Zapis ocenionych odpowiedzi i statystyki przebiegów |
 | `app/static/index.html` | Czytnik: pasek, kolumna odpowiedzi, kolumna dokumentu |
 | `app/static/zrodla.html` | Ekran źródeł: dodawanie plików i adresów, lista |
-| `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, podświetlenia, panel |
+| `app/static/czytnik.js` | Logika czytnika: pytanie, przypisy, podświetlenia, panel, oceny zdań |
 | `app/static/zrodla.js` | Logika ekranu źródeł: dodawanie i usuwanie |
 | `app/static/styl.css` | Wariant „Atrament" ze SPEC sekcja 9, jeden arkusz |
 
@@ -609,6 +614,126 @@ miejsca, a odbiera możliwość złamania.
 | dwa przypisy obok siebie | `[1][2]` rysuje się jako `1,2`, bez złamania wiersza |
 | okno 880 px | kliknięcie przypisu przewija stronę do podświetlenia, układ zostaje jednokolumnowy |
 
+### Weryfikacja odpowiedzi (Etap 7)
+
+#### Drugie przejście innym modelem
+
+Po wygenerowaniu odpowiedzi `POST /chat` robi drugie wywołanie:
+`gpt-6-luna` (OPENAI_VERIFY_MODEL) dostaje te same fragmenty i gotową
+odpowiedź, dzieli ją na zdania i każdemu przypisuje jedną z trzech
+etykiet: `potwierdzone`, `czesciowo`, `bez_potwierdzenia`.
+
+Dwie rzeczy są tu celowe. Po pierwsze — osobne wywołanie, a nie
+doklejenie samooceny do pierwszego promptu: model, który w tej samej
+rozmowie właśnie coś napisał, broni tego, co napisał. Tutaj dostaje
+tekst bez informacji, że sam go stworzył. Po drugie — inny model niż
+piszący, więc błąd wspólny dla jednej rodziny promptów ma mniejszą
+szansę przejść dwa razy.
+
+Etykiety są bez polskich znaków, bo wędrują przez JSON do nazw klas CSS
+i do statystyk z Etapu 8. Etykieta spoza tej trójki jest traktowana jak
+`bez_potwierdzenia`: przy wątpliwości wolimy oznaczyć zdanie do
+sprawdzenia, niż przepuścić je po cichu.
+
+#### Zdania wracają jako tekst, a muszą trafić w miejsce
+
+Interfejs ma wyróżnić zdanie tam, gdzie ono stoi w odpowiedzi, więc
+sama etykieta nie wystarczy. Prompt każe modelowi przepisać każde zdanie
+DOKŁADNIE, a `_dopasuj_zdania` odnajduje je w oryginale i wylicza
+przesunięcia znakowe. Szukanie idzie kursorem od początku do końca, więc
+dwa identyczne zdania w jednej odpowiedzi dostają różne pozycje.
+
+Gdy model mimo instrukcji przepisze zdanie niedokładnie, przesunięcia
+zostają puste. Zdanie nadal jest oceniane i liczy się do statystyk, tylko
+nie da się go podświetlić w tekście — lepsze to niż podświetlenie
+przypadkowego kawałka albo wywrócenie całego żądania.
+
+#### Błąd weryfikacji nie zabiera odpowiedzi
+
+Odpowiedź już powstała i jest użyteczna. Gdyby nieudane drugie wywołanie
+przewracało żądanie, awaria modelu weryfikującego kasowałaby dobrą
+odpowiedź. Dlatego `_ocen_odpowiedz` łapie błąd i wypełnia pole `error`,
+a interfejs mówi wprost, że odpowiedzi nie udało się sprawdzić. Milczenie
+byłoby tu najgorszym wyjściem: użytkownik nie wiedziałby, czy brak
+ostrzeżeń znaczy „sprawdzone i czyste", czy „nie sprawdzono".
+
+Odpowiedzi o braku informacji nie wysyłamy do oceny. Ich treść to stałe
+zdanie z `prompts.BRAK_INFORMACJI`, a nie twierdzenie o źródłach —
+sprawdzanie go kosztowałoby wywołanie i nic nie wnosiło.
+
+#### Zapis przebiegów
+
+„Ocena jest zapisywana razem z odpowiedzią, żeby można było liczyć jej
+statystyki" — robi to `app/storage.py`, w formacie JSON Lines: jeden
+wiersz na odpowiedź, dopisywany na końcu. Uszkodzony wiersz psuje jeden
+zapis, a nie całą historię, a plik da się przejrzeć zwykłym edytorem.
+
+Razem z wynikiem idą parametry przebiegu: wielkość fragmentu, zakładka,
+`top_k` i model embeddingów. Bez nich zapis mówiłby, jak było, ale nie —
+przy jakich ustawieniach. Etap 8 porównuje przebiegi właśnie po tym.
+
+Plik leży w katalogu bazy wektorowej (CHROMA_PATH). SPEC sekcja 11 mówi,
+że lista zmiennych środowiskowych jest kompletna, więc osobnej zmiennej
+na tę ścieżkę nie zakładamy, a CHROMA_PATH to jedyny skonfigurowany
+katalog danych — i jedyny, który jest już w .gitignore.
+
+Zapis jest efektem ubocznym: gdy się nie uda, użytkownik i tak dostaje
+odpowiedź, a statystyki tracą jeden wiersz.
+
+#### Wyróżnienie w interfejsie
+
+Zdanie bez pełnego pokrycia dostaje falistą linię w kolorze paska
+podświetlenia (`#C9A227`) — ten sam sygnał „patrz tutaj" co w dokumencie,
+bez plakietki i bez koloru spoza tabeli ze SPEC sekcja 9. Zdanie
+częściowo potwierdzone dostaje linię kropkowaną, czyli słabszy sygnał.
+Wyjaśnienie siedzi w atrybucie `title`: pokazuje się po najechaniu
+i czyta je czytnik ekranu, bez ani jednej linii kodu więcej.
+
+Nad przypisami stoi jednowierszowy stan weryfikacji, ale pokazuje się
+wyłącznie wtedy, gdy jest o czym mówić — są zdania bez pokrycia albo
+drugie przejście się nie udało. Komunikat „wszystko się zgadza" przy
+każdej odpowiedzi szybko przestałby cokolwiek znaczyć.
+
+Składanie odpowiedzi rozbiło się na dwa kroki: `zbudujPrzypisy` zamienia
+`[n]` na klikalne indeksy górne, a `zbudujOdpowiedz` tnie tekst na
+zakresy zdań i wywołuje tamto dla każdego kawałka. Zdania potwierdzone
+i te bez przesunięć idą zwykłym tekstem — nie dostają własnego elementu.
+
+#### Bezpiecznik w testach
+
+Od tego etapu jedno żądanie do `/chat` woła model dwa razy. Przy
+pierwszym uruchomieniu zestawu weryfikacja wyciekła do prawdziwego API,
+bo `verifier` importuje `get_client` do własnej przestrzeni nazw —
+podmiana w `llm` już go nie dotyczyła. Zestaw przechodził, tylko trwał
+41 sekund zamiast 8 i płacił za siebie rachunek.
+
+Stąd autouse fixture `bez_prawdziwego_api` w `tests/conftest.py`:
+podmienia `get_client` w obu modułach na funkcję, która głośno wybucha.
+Test, który potrzebuje modelu, nadpisuje ją własnym zamiennikiem.
+
+#### Co sprawdzono na prawdziwym modelu
+
+Testy podmieniają model, więc dowodzą tylko poprawności własnej logiki.
+Samo zachowanie `gpt-6-luna` sprawdzono osobno, na syntetycznym
+sprawozdaniu z testów:
+
+| Odpowiedź poddana ocenie | Wynik |
+| --- | --- |
+| dwa zdania wzięte wprost ze sprawozdania | oba `potwierdzone`, zero zastrzeżeń |
+| fakt plus zdanie o zmyślonym przejęciu spółki Beta za 900 mln zł | drugie zdanie `bez_potwierdzenia`, uzasadnienie wskazuje brak wzmianki o przejęciu i o kwocie |
+| marża podmieniona z 11,5% na 24,8% | `bez_potwierdzenia`, uzasadnienie podaje prawdziwą wartość z fragmentu |
+| prawdziwa marża z dopiskiem „najlepiej w całej branży" | `czesciowo`, uzasadnienie wskazuje dokładnie ten dopisek |
+
+Drugi i trzeci przypadek to kryterium Etapu 7. Czwarty pokazuje, że
+środkowa etykieta nie jest martwa — model odróżnia półprawdę od
+wymysłu. We wszystkich przypadkach przesunięcia znakowe zgadzały się
+co do znaku, więc podświetlenie trafia we właściwe zdanie.
+
+W przeglądarce sprawdzono oba stany: odpowiedź w pełni potwierdzona nie
+pokazuje żadnego ostrzeżenia ani podkreślenia, a odpowiedź z dwoma
+zdaniami bez pokrycia dostaje faliste podkreślenia, wyjaśnienia pod
+kursorem i wiersz „2 z 3 zdań bez pełnego pokrycia w źródłach".
+
 ## Decyzje projektowe
 
 - **Zależności rosną etapami.** `requirements.txt` zawiera tylko to, co
@@ -667,3 +792,16 @@ miejsca, a odbiera możliwość złamania.
 - **Podświetlamy fragment, nie akapit liczony od pustej linii.**
   Fragment jest jednostką cytowania i to on trafił do modelu;
   w dokumentach bez pustych linii „akapitem" byłaby cała strona.
+- **Weryfikację robi inny model, w osobnym wywołaniu.** Model
+  oceniający własną świeżo napisaną odpowiedź w tej samej rozmowie
+  jej broni. Koszt: drugie wywołanie przy każdym pytaniu.
+- **Nieznana etykieta znaczy brak potwierdzenia.** Przy wątpliwości
+  zdanie trafia do sprawdzenia przez człowieka, a nie przechodzi po
+  cichu jako potwierdzone.
+- **Nieudana weryfikacja nie przewraca żądania.** Odpowiedź przeżywa,
+  a powód trafia do pola `error`, więc interfejs mówi wprost, że nie
+  sprawdził — zamiast milczeć, co wygląda jak „sprawdzone i czyste".
+- **Historia przebiegów w JSON Lines, w katalogu CHROMA_PATH.**
+  Dopisanie wiersza nie wymaga przepisania pliku, a uszkodzony wiersz
+  psuje jeden zapis. Katalog bez nowej zmiennej środowiskowej, bo
+  SPEC sekcja 11 mówi, że lista zmiennych jest kompletna.

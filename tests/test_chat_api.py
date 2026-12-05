@@ -7,10 +7,13 @@ API — fixture `baza_bez_api` podmienia pierwsze, `model_odpowiadajacy`
 drugi.
 """
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.generation import llm
+from app import storage
+from app.generation import llm, verifier
 from app.generation.prompts import BRAK_INFORMACJI
 from app.main import app
 
@@ -39,10 +42,17 @@ class _Odpowiedz:
 
 
 class KlientCzatu:
-    """Zamiennik klienta OpenAI zwracający ustaloną treść odpowiedzi."""
+    """Zamiennik klienta OpenAI: odpowiada i weryfikuje.
+
+    Od Etapu 7 jedno żądanie do /chat idzie do modelu dwa razy:
+    po odpowiedź i po jej ocenę. Ten sam zamiennik obsługuje oba
+    wywołania — rozpoznaje je po `response_format`, który wysyła
+    wyłącznie weryfikator.
+    """
 
     def __init__(self, tresc: str) -> None:
         self.tresc = tresc
+        self.ocena: str | None = None
         self.wywolania: list[dict] = []
 
     @property
@@ -53,14 +63,62 @@ class KlientCzatu:
     def completions(self) -> "KlientCzatu":
         return self
 
+    def _czy_weryfikacja(self, kwargs: dict) -> bool:
+        return kwargs.get("response_format") is not None
+
     def create(self, **kwargs) -> _Odpowiedz:
         self.wywolania.append(kwargs)
+        if self._czy_weryfikacja(kwargs):
+            return _Odpowiedz(self.ocena or self._domyslna_ocena())
         return _Odpowiedz(self.tresc)
+
+    def _domyslna_ocena(self) -> str:
+        """Ocenia całą odpowiedź jako potwierdzoną, w jednym zdaniu.
+
+        Testy, które nie interesują się weryfikacją, dostają wynik
+        neutralny, ale przechodzący tą samą drogą co prawdziwy.
+
+        Returns:
+            JSON w formacie, jakiego oczekuje weryfikator.
+        """
+        return json.dumps(
+            {
+                "zdania": [
+                    {
+                        "zdanie": self.tresc,
+                        "ocena": "potwierdzone",
+                        "uzasadnienie": "Treść widać we fragmentach.",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+    @property
+    def wywolania_odpowiedzi(self) -> list[dict]:
+        """Wywołania, które poszły po odpowiedź, bez weryfikacji."""
+        return [
+            wywolanie
+            for wywolanie in self.wywolania
+            if not self._czy_weryfikacja(wywolanie)
+        ]
+
+    @property
+    def wywolania_weryfikacji(self) -> list[dict]:
+        """Wywołania, które poszły po ocenę zdań."""
+        return [
+            wywolanie
+            for wywolanie in self.wywolania
+            if self._czy_weryfikacja(wywolanie)
+        ]
 
 
 @pytest.fixture
 def model_odpowiadajacy(monkeypatch: pytest.MonkeyPatch):
     """Pozwala ustawić treść, którą „odpowie" model.
+
+    Podmienia klienta w obu modułach, które go wołają — w `llm`
+    i w `verifier` — żeby żadne wywołanie nie wyciekło do API.
 
     Returns:
         Funkcja przyjmująca treść odpowiedzi i zwracająca zamiennik
@@ -70,6 +128,7 @@ def model_odpowiadajacy(monkeypatch: pytest.MonkeyPatch):
     def ustaw(tresc: str) -> KlientCzatu:
         klient = KlientCzatu(tresc)
         monkeypatch.setattr(llm, "get_client", lambda: klient)
+        monkeypatch.setattr(verifier, "get_client", lambda: klient)
         return klient
 
     return ustaw
@@ -405,6 +464,194 @@ def test_puste_wyszukiwanie_daje_pusty_panel(
 
     assert dane["fragments"] == []
     assert dane["sources"] == []
+
+
+# --- Weryfikacja odpowiedzi (Etap 7) ---------------------------------------
+
+
+def _ocena(*zdania: tuple[str, str, str]) -> str:
+    """Składa JSON z ocenami, jakiego oczekuje weryfikator."""
+    return json.dumps(
+        {
+            "zdania": [
+                {"zdanie": zdanie, "ocena": etykieta, "uzasadnienie": powod}
+                for zdanie, etykieta, powod in zdania
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_odpowiedz_z_podrzuconym_nieprawdziwym_zdaniem_zostaje_oznaczona(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Kryterium Etapu 7: zdanie nieobecne w źródłach jest oznaczone.
+
+    Odpowiedź ma dwa zdania: jedno wzięte wprost ze sprawozdania i jedno
+    celowo zmyślone. Weryfikacja ma wskazać to drugie i tylko to drugie.
+    """
+    _wgraj_raport(pdf_raportu)
+    podrzucone = "Zarząd ogłosił przejęcie spółki Beta za 900 mln zł."
+    prawdziwe = "Marża operacyjna wyniosła 11,5 procent. [1]"
+    klient = model_odpowiadajacy(f"{prawdziwe} {podrzucone}")
+    klient.ocena = _ocena(
+        (prawdziwe, "potwierdzone", "Fragment [1] podaje marżę."),
+        (
+            podrzucone,
+            "bez_potwierdzenia",
+            "Fragmenty nie wspominają o przejęciu spółki Beta.",
+        ),
+    )
+
+    dane = client.post("/chat", json={"question": "marża operacyjna"}).json()
+    ocena = dane["verification"]
+
+    assert ocena["unsupported"] == 1
+    oznaczone = [
+        zdanie
+        for zdanie in ocena["sentences"]
+        if zdanie["label"] != "potwierdzone"
+    ]
+    assert len(oznaczone) == 1
+    assert oznaczone[0]["sentence"] == podrzucone
+    assert "Beta" in oznaczone[0]["explanation"]
+
+
+def test_oznaczone_zdanie_da_sie_wskazac_w_tekscie_odpowiedzi(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Zakres zdania wycina z odpowiedzi dokładnie to zdanie.
+
+    Bez tego interfejs nie ma czego wyróżnić (SPEC sekcja 6, Etap 7).
+    """
+    _wgraj_raport(pdf_raportu)
+    podrzucone = "Spółka zatrudnia 4200 osób."
+    prawdziwe = "Marża operacyjna wyniosła 11,5 procent. [1]"
+    klient = model_odpowiadajacy(f"{prawdziwe} {podrzucone}")
+    klient.ocena = _ocena(
+        (prawdziwe, "potwierdzone", "Jest we fragmencie."),
+        (podrzucone, "bez_potwierdzenia", "Brak danych o zatrudnieniu."),
+    )
+
+    dane = client.post("/chat", json={"question": "marża"}).json()
+
+    for zdanie in dane["verification"]["sentences"]:
+        wyciety = dane["answer"][zdanie["start_char"] : zdanie["end_char"]]
+        assert wyciety == zdanie["sentence"]
+
+
+def test_weryfikacja_idzie_modelem_z_konfiguracji(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Odpowiada gpt-6.2-sol, ocenia gpt-6-luna (SPEC sekcja 11)."""
+    _wgraj_raport(pdf_raportu)
+    klient = model_odpowiadajacy("Marża wyniosła 11,5 procent. [1]")
+
+    dane = client.post("/chat", json={"question": "marża"}).json()
+
+    assert dane["model"] == "gpt-6.2-sol"
+    assert dane["verification"]["model"] == "gpt-6-luna"
+    assert klient.wywolania_odpowiedzi[0]["model"] == "gpt-6.2-sol"
+    assert klient.wywolania_weryfikacji[0]["model"] == "gpt-6-luna"
+
+
+def test_weryfikacja_dostaje_te_same_fragmenty_co_odpowiedz(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Ocena porównuje odpowiedź z tym, co model naprawdę dostał."""
+    _wgraj_raport(pdf_raportu)
+    klient = model_odpowiadajacy("Marża wyniosła 11,5 procent. [1]")
+
+    dane = client.post("/chat", json={"question": "marża"}).json()
+    tresc_weryfikacji = klient.wywolania_weryfikacji[0]["messages"][1]["content"]
+
+    for fragment in dane["fragments"]:
+        assert fragment["text"] in tresc_weryfikacji
+
+
+def test_brak_odpowiedzi_nie_idzie_do_weryfikacji(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Stałego zdania o braku informacji nie ma po co sprawdzać."""
+    _wgraj_raport(pdf_raportu)
+    klient = model_odpowiadajacy(BRAK_INFORMACJI)
+
+    dane = client.post("/chat", json={"question": "liczba pracowników"}).json()
+
+    assert dane["has_answer"] is False
+    assert dane["verification"]["sentences"] == []
+    assert klient.wywolania_weryfikacji == []
+
+
+def test_blad_weryfikacji_nie_zabiera_odpowiedzi(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy, monkeypatch
+) -> None:
+    """Odpowiedź przeżywa nieudane drugie przejście, z adnotacją."""
+    _wgraj_raport(pdf_raportu)
+    model_odpowiadajacy("Marża wyniosła 11,5 procent. [1]")
+    monkeypatch.setattr(
+        verifier,
+        "verify_answer",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            ValueError("model weryfikujący niedostępny")
+        ),
+    )
+
+    odpowiedz = client.post("/chat", json={"question": "marża"})
+    dane = odpowiedz.json()
+
+    assert odpowiedz.status_code == 200
+    assert dane["answer"].startswith("Marża")
+    assert dane["verification"]["sentences"] == []
+    assert "niedostępny" in dane["verification"]["error"]
+
+
+def test_odpowiedz_jest_zapisywana_razem_z_ocena(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy, tmp_path
+) -> None:
+    """Zapis daje materiał do statystyk (SPEC sekcja 6, Etap 7)."""
+    _wgraj_raport(pdf_raportu)
+    prawdziwe = "Marża operacyjna wyniosła 11,5 procent. [1]"
+    zmyslone = "Spółka otworzyła oddział w Lizbonie."
+    klient = model_odpowiadajacy(f"{prawdziwe} {zmyslone}")
+    klient.ocena = _ocena(
+        (prawdziwe, "potwierdzone", "Jest."),
+        (zmyslone, "bez_potwierdzenia", "Brak w źródłach."),
+    )
+
+    client.post("/chat", json={"question": "marża operacyjna"})
+    zapisy = storage.wczytaj()
+
+    assert len(zapisy) == 1
+    zapis = zapisy[0]
+    assert zapis["question"] == "marża operacyjna"
+    assert zapis["labels"]["potwierdzone"] == 1
+    assert zapis["labels"]["bez_potwierdzenia"] == 1
+    assert zapis["chat_model"] == "gpt-6.2-sol"
+    assert zapis["verify_model"] == "gpt-6-luna"
+    assert zapis["top_k"] == 5
+    assert zapis["timestamp"]
+
+
+def test_statystyki_licza_kolejne_odpowiedzi(
+    baza_bez_api, pdf_raportu: bytes, model_odpowiadajacy
+) -> None:
+    """Dwa pytania to dwa wiersze historii i wspólny udział zdań."""
+    _wgraj_raport(pdf_raportu)
+    zdanie = "Marża wyniosła 11,5 procent. [1]"
+    klient = model_odpowiadajacy(zdanie)
+    klient.ocena = _ocena((zdanie, "potwierdzone", "Jest."))
+
+    client.post("/chat", json={"question": "marża"})
+    klient.ocena = _ocena((zdanie, "bez_potwierdzenia", "Nie ma."))
+    client.post("/chat", json={"question": "marża jeszcze raz"})
+
+    wynik = storage.statystyki()
+
+    assert wynik["answers"] == 2
+    assert wynik["sentences"] == 2
+    assert wynik["supported_share"] == 0.5
+    assert wynik["answers_with_issues"] == 1
 
 
 # --- Dokumentacja ----------------------------------------------------------

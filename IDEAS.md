@@ -126,3 +126,17 @@ do kodu w trakcie realizacji etapów.
 - **Trwały odnośnik do miejsca w dokumencie.** Adres postaci
   `/?zrodlo=...&strona=3&od=120&do=900` pozwalałby wysłać komuś link
   prosto do podświetlonego fragmentu.
+- **Weryfikacja na żądanie, a nie przy każdym pytaniu.** Drugie
+  przejście podwaja liczbę wywołań modelu. Przycisk „sprawdź tę
+  odpowiedź" obok odpowiedzi dałby tę samą pewność taniej, kosztem
+  tego, że historia przebiegów byłaby niepełna.
+- **Własna chmurka zamiast atrybutu title.** Natywna podpowiedź
+  przeglądarki pojawia się z opóźnieniem i wygląda inaczej niż reszta
+  interfejsu. Własna chmurka byłaby spójna z wariantem „Atrament", ale
+  wymaga obsługi klawiatury i dotyku, żeby nie pogorszyć dostępności.
+- **Ocena przypisu, nie tylko treści zdania.** Weryfikator sprawdza
+  zdanie względem wszystkich fragmentów naraz. Nie wyłapie więc zdania
+  prawdziwego, ale podpiętego pod zły numer przypisu.
+- **Czyszczenie historii przebiegów.** Plik oceny.jsonl rośnie bez
+  końca. Przy dłuższej pracy przyda się rotacja albo polecenie
+  kasujące wpisy starsze niż N dni.
